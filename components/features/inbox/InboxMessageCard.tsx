@@ -50,7 +50,7 @@ function MessageBody({ ratio, message, reply }: { ratio: AspectRatio; message: s
         </div>
         {reply && (
           <div style={{ marginTop: isStory ? 40 : 30, marginLeft: isStory ? 80 : 64, borderRadius: 32, border: '2px solid rgba(196,181,253,0.35)', background: 'rgba(139,92,246,0.14)', padding: isStory ? '34px 38px' : '28px 34px' }}>
-            <div style={{ color: '#C4B5FD', fontSize: 18, fontWeight: 800, letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: 14 }}>My reply</div>
+            <div style={{ color: '#C4B5FD', fontSize: 18, fontWeight: 800, letterSpacing: '0.14em', textTransform: 'uppercase', marginBottom: 14 }}>My comment</div>
             <div style={{ color: '#F2F2F6', fontSize: replySize, lineHeight: 1.35, fontWeight: 600, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{reply}</div>
           </div>
         )}
