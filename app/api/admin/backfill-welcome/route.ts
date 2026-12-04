@@ -4,6 +4,7 @@ import { resolveUserFromRequest } from '@/lib/security/request-auth'
 import { getTrustedAppBaseUrl } from '@/lib/security/app-url'
 import { buildInboxMessageContent, buildWelcomeEmailHtml } from '@/lib/welcome/templates'
 import { buildInboxPath } from '@/lib/inbox/inbox-url'
+import { isEmailConfigured, sendEmail } from '@/lib/email/send-email'
 
 const SYSTEM_USER_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff'
 
@@ -27,8 +28,7 @@ export async function POST(request: NextRequest) {
 
     const baseUrl = getTrustedAppBaseUrl(request)
     const gettingStartedUrl = `${baseUrl}/getting-started`
-    const brevoApiKey =
-      process.env.BREVO_TRANSACTIONAL_API_KEY || process.env.NEXT_PUBLIC_BREVO_API_KEY
+    const emailConfigured = isEmailConfigured()
 
     // Fetch all users except the system bot itself
     const { data: users, error: usersError } = await supabaseAdmin
@@ -61,18 +61,14 @@ export async function POST(request: NextRequest) {
       (alreadyWelcomedParticipants ?? []).map((r) => r.user_id)
     )
 
-    // Pre-flight: verify Brevo key is present before looping
-    if (!brevoApiKey) {
-      console.error('[BackfillWelcome] Brevo API key not configured — emails will be skipped. Set BREVO_TRANSACTIONAL_API_KEY in your environment.')
-    }
-
     let messaged = 0
     let emailed = 0
     let skipped = 0
     const errors: string[] = []
 
-    if (!brevoApiKey) {
-      errors.push('BREVO_TRANSACTIONAL_API_KEY is not set — inbox messages will send but emails are skipped.')
+    if (!emailConfigured) {
+      console.error('[BackfillWelcome] RESEND_API_KEY not configured — emails will be skipped.')
+      errors.push('RESEND_API_KEY is not set — inbox messages will send but emails are skipped.')
     }
 
     for (const user of users) {
@@ -111,36 +107,21 @@ export async function POST(request: NextRequest) {
         continue
       }
 
-      // Send welcome email — runs for both new users and those who already got
-      // the inbox message but missed the email on a previous run
-      if (user.email && brevoApiKey) {
-        try {
-          const emailRes = await fetch('https://api.brevo.com/v3/smtp/email', {
-            method: 'POST',
-            headers: {
-              accept: 'application/json',
-              'api-key': brevoApiKey,
-              'content-type': 'application/json',
-            },
-            body: JSON.stringify({
-              sender: {
-                name: process.env.EMAIL_SENDER_NAME || 'WhisprSpace',
-                email: process.env.EMAIL_SENDER || 'admin@whisprspace.com',
-              },
-              to: [{ email: user.email }],
-              subject: "You're in. Here's what to do first on WhisprSpace.",
-              htmlContent: buildWelcomeEmailHtml(inboxUrl, gettingStartedUrl),
-            }),
-          })
+      if (user.email && emailConfigured) {
+        const emailResult = await sendEmail({
+          to: user.email,
+          subject: "You're in. Here's what to do first on WhisprSpace.",
+          html: buildWelcomeEmailHtml(inboxUrl, gettingStartedUrl),
+        })
 
-          if (emailRes.ok) {
-            emailed++
-          } else {
-            const errBody = await emailRes.json().catch(() => ({}))
-            errors.push(`Email failed for ${user.email} (HTTP ${emailRes.status}): ${JSON.stringify(errBody)}`)
+        if (emailResult.ok) {
+          emailed++
+        } else {
+          errors.push(`Email failed for ${user.email} (${emailResult.status} ${emailResult.code}): ${emailResult.message}`)
+          if (emailResult.code === 'daily_quota_exceeded' || emailResult.code === 'monthly_quota_exceeded') {
+            errors.push('Stopped early: the Resend sending quota is used up. Run the backfill again after it resets.')
+            break
           }
-        } catch (err) {
-          errors.push(`Email error for ${user.email}: ${String(err)}`)
         }
       } else if (alreadyGotInbox) {
         // Got inbox, no email address — count as skipped

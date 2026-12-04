@@ -9,6 +9,7 @@ export type AnalyticsEvent =
   | 'story_feed_filtered'
   | 'story_composer_started'
   | 'inbox_link_shared'
+  | 'inbox_message_exported'
   | 'message_page_viewed'
   | 'message_sent'
   | 'message_opened'

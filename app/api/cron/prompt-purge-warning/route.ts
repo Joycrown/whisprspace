@@ -12,9 +12,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/core/supabase/admin-client'
 import { buildPromptPath } from '@/lib/prompts/prompt-url'
-
-const BREVO_API_KEY =
-  process.env.BREVO_TRANSACTIONAL_API_KEY || process.env.NEXT_PUBLIC_BREVO_API_KEY || ''
+import { isEmailConfigured, sendEmail } from '@/lib/email/send-email'
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://whisprspace.com'
 
@@ -68,38 +66,21 @@ export async function POST(request: NextRequest) {
 
         let delivered = true
 
-        if (creator?.email && BREVO_API_KEY) {
+        if (creator?.email && isEmailConfigured()) {
           const displayName = creator.username || creator.anonymous_id
           const manageUrl = `${APP_URL}${buildPromptPath({ id: prompt.id })}/manage`
 
-          const emailResponse = await fetch('https://api.brevo.com/v3/smtp/email', {
-            method: 'POST',
-            headers: {
-              'api-key': BREVO_API_KEY,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              sender: {
-                name: process.env.EMAIL_SENDER_NAME || 'WhisprSpace',
-                email: process.env.EMAIL_SENDER || 'admin@whisprspace.com',
-              },
-              to: [{ email: creator.email }],
-              subject: 'Your ask gets cleared tomorrow',
-              htmlContent: buildPurgeWarningEmail(displayName, prompt.question, manageUrl),
-            }),
+          const emailResult = await sendEmail({
+            to: creator.email,
+            subject: 'Your ask gets cleared tomorrow',
+            html: buildPurgeWarningEmail(displayName, prompt.question, manageUrl),
           })
 
-          if (!emailResponse.ok) {
-            delivered = false
-            const body = await emailResponse.text().catch(() => '')
-            console.error(`[PromptPurgeWarning] Brevo rejected ask ${prompt.id}: ${emailResponse.status} ${body}`)
-          }
-        } else if (!BREVO_API_KEY) {
-          console.error(`[PromptPurgeWarning] BREVO_TRANSACTIONAL_API_KEY not configured — skipping ask ${prompt.id}`)
+          if (!emailResult.ok) delivered = false
+        } else if (!isEmailConfigured()) {
+          console.error(`[PromptPurgeWarning] RESEND_API_KEY not configured — skipping ask ${prompt.id}`)
           delivered = false
         }
-        // No email on file is not a failure — there's nowhere to send it, so
-        // mark it warned and move on rather than retrying forever.
 
         if (!delivered) {
           failed++

@@ -10,9 +10,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/core/supabase/admin-client'
-
-const BREVO_API_KEY =
-  process.env.BREVO_TRANSACTIONAL_API_KEY || process.env.NEXT_PUBLIC_BREVO_API_KEY || ''
+import { isEmailConfigured, sendEmail } from '@/lib/email/send-email'
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://whisprspace.com'
 
@@ -79,23 +77,11 @@ export async function POST(request: NextRequest) {
 
         const displayName = creator.username || creator.anonymous_id
 
-        // Send pre-expiry email via Brevo
-        if (BREVO_API_KEY) {
-          await fetch('https://api.brevo.com/v3/smtp/email', {
-            method: 'POST',
-            headers: {
-              'api-key': BREVO_API_KEY,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              sender: {
-                name: process.env.EMAIL_SENDER_NAME || 'WhisprSpace',
-                email: process.env.EMAIL_SENDER || 'admin@whisprspace.com',
-              },
-              to: [{ email: creator.email }],
-              subject: "Your thread is closing soon — here's what it meant",
-              htmlContent: buildPreExpiryEmail(displayName, replyCount ?? 0, thread.id),
-            }),
+        if (isEmailConfigured()) {
+          await sendEmail({
+            to: creator.email,
+            subject: "Your thread is closing soon — here's what it meant",
+            html: buildPreExpiryEmail(displayName, replyCount ?? 0, thread.id),
           })
         }
 

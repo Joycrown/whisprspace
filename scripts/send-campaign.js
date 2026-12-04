@@ -1,6 +1,5 @@
 /**
  * WhisprSpace — Email Campaign Sender
- * Uses Brevo (Sendinblue) Transactional Email API
  *
  * Usage:
  *   node scripts/send-campaign.js
@@ -17,11 +16,12 @@ const https = require('https')
 // ─────────────────────────────────────────────
 //  CONFIG
 // ─────────────────────────────────────────────
-const API_KEY = process.env.BREVO_TRANSACTIONAL_API_KEY
+const API_KEY = process.env.RESEND_API_KEY
 const SENDER_EMAIL = process.env.EMAIL_SENDER || 'admin@whisprspace.com'
 const SENDER_NAME = process.env.EMAIL_SENDER_NAME || 'WhisprSpace'
 const DRY_RUN = process.env.DRY_RUN === 'true'
-const DELAY_MS = 200 // delay between sends to stay within Brevo rate limits
+const DELAY_MS = 200
+const QUOTA_ERRORS = ['daily_quota_exceeded', 'monthly_quota_exceeded']
 
 // ─────────────────────────────────────────────
 //  RECIPIENTS  ← add email addresses here
@@ -536,24 +536,23 @@ function buildHtml(recipient) {
 }
 
 // ─────────────────────────────────────────────
-//  BREVO API CALL
+//  RESEND API CALL
 // ─────────────────────────────────────────────
 function sendEmail(recipient) {
   return new Promise((resolve, reject) => {
     const payload = JSON.stringify({
-      sender: { name: SENDER_NAME, email: SENDER_EMAIL },
-      to: [recipient.name ? { email: recipient.email, name: recipient.name } : { email: recipient.email }],
+      from: `${SENDER_NAME} <${SENDER_EMAIL}>`,
+      to: [recipient.name ? `${recipient.name.replace(/[<>"]/g, '')} <${recipient.email}>` : recipient.email],
       subject: SUBJECT,
-      htmlContent: buildHtml(recipient),
+      html: buildHtml(recipient),
     })
 
     const options = {
-      hostname: 'api.brevo.com',
-      path: '/v3/smtp/email',
+      hostname: 'api.resend.com',
+      path: '/emails',
       method: 'POST',
       headers: {
-        'accept': 'application/json',
-        'api-key': API_KEY,
+        'authorization': `Bearer ${API_KEY}`,
         'content-type': 'application/json',
         'content-length': Buffer.byteLength(payload),
       },
@@ -564,9 +563,13 @@ function sendEmail(recipient) {
       res.on('data', (chunk) => { data += chunk })
       res.on('end', () => {
         if (res.statusCode >= 200 && res.statusCode < 300) {
-          resolve({ ok: true, messageId: JSON.parse(data).messageId })
+          resolve({ ok: true, messageId: JSON.parse(data).id })
         } else {
-          reject(new Error(`HTTP ${res.statusCode}: ${data}`))
+          let code = ''
+          try { code = JSON.parse(data).name || '' } catch { code = '' }
+          const error = new Error(`HTTP ${res.statusCode}: ${data}`)
+          error.code = code
+          reject(error)
         }
       })
     })
@@ -586,7 +589,7 @@ function sleep(ms) {
 // ─────────────────────────────────────────────
 async function main() {
   if (!API_KEY) {
-    console.error('❌  BREVO_TRANSACTIONAL_API_KEY is not set in .env.local')
+    console.error('❌  RESEND_API_KEY is not set in .env.local')
     process.exit(1)
   }
 
@@ -622,9 +625,12 @@ async function main() {
     } catch (err) {
       console.error(`  ✗ FAIL ${label}  → ${err.message}`)
       failed++
+      if (QUOTA_ERRORS.includes(err.code)) {
+        console.error(`\n⛔  Resend quota used up — stopped at ${label}. Re-run from this recipient after the quota resets.`)
+        break
+      }
     }
 
-    // rate limit — 200ms gap between sends
     if (i < RECIPIENTS.length - 1) {
       await sleep(DELAY_MS)
     }

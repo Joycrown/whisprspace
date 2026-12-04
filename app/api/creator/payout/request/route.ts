@@ -1,7 +1,8 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse, after } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { enforceRateLimit, withRateLimitHeaders } from '@/lib/security/rate-limit'
 import { resolveUserFromRequest } from '@/lib/security/request-auth'
+import { sendEmail } from '@/lib/email/send-email'
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -104,22 +105,15 @@ export async function POST(request: NextRequest) {
         .in('id', earningIds)
     }
 
-    // Notify Admin via Email
-    const brevoApiKey = process.env.BREVO_TRANSACTIONAL_API_KEY || process.env.NEXT_PUBLIC_BREVO_API_KEY
-    if (brevoApiKey) {
-      // Admin notification
-      fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: {
-          'accept': 'application/json',
-          'api-key': brevoApiKey,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          sender: { name: 'WhisprSpace System', email: 'system@whisprspace.com' },
-          to: [{ email: 'admin@whisprspace.com' }],
+    const userEmail = user.email
+    after(() =>
+      Promise.all([
+        sendEmail({
+          fromName: 'WhisprSpace System',
+          fromEmail: 'system@whisprspace.com',
+          to: 'admin@whisprspace.com',
           subject: '[URGENT] New Withdrawal Request Submitted',
-          htmlContent: `
+          html: `
             <div style="font-family: sans-serif; color: #1f2937;">
               <h2>New Withdrawal Request</h2>
               <p>A creator has submitted a new withdrawal request that requires manual review.</p>
@@ -134,22 +128,12 @@ export async function POST(request: NextRequest) {
             </div>
           `,
         }),
-      }).catch(err => console.error('Failed to notify admin of payout request:', err))
-
-      // User confirmation
-      if (user.email) {
-        fetch('https://api.brevo.com/v3/smtp/email', {
-          method: 'POST',
-          headers: {
-            'accept': 'application/json',
-            'api-key': brevoApiKey,
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({
-            sender: { name: 'WhisprSpace', email: 'hello@whisprspace.com' },
-            to: [{ email: user.email }],
-            subject: 'Withdrawal Request Received',
-            htmlContent: `
+        userEmail
+          ? sendEmail({
+              fromEmail: 'hello@whisprspace.com',
+              to: userEmail,
+              subject: 'Withdrawal Request Received',
+              html: `
               <div style="font-family: sans-serif; color: #1f2937;">
                 <h2>Withdrawal Request Submitted</h2>
                 <p>Hello,</p>
@@ -162,10 +146,10 @@ export async function POST(request: NextRequest) {
                 <p>Thanks,<br/>The WhisprSpace Team</p>
               </div>
             `,
-          }),
-        }).catch(err => console.error('Failed to send user confirmation email:', err))
-      }
-    }
+            })
+          : null,
+      ])
+    )
 
     // Record activity
     const { error: activityError } = await supabaseAdmin.rpc('track_activity', {
