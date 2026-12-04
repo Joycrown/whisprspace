@@ -306,11 +306,6 @@ export const updateUserActivity = async (userId: string): Promise<void> => {
   if (error) throw error
 }
 
-/**
- * Request a password reset link.
- * This function calls our custom API which generates a link via Supabase Admin
- * and sends it using Brevo, bypassing Supabase's internal email sender.
- */
 export const requestPasswordReset = async (email: string): Promise<{
   success: boolean
   message: string

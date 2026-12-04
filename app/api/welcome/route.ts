@@ -3,6 +3,7 @@ import { getTrustedAppBaseUrl } from '@/lib/security/app-url'
 import { sanitizeUuid, sanitizeEmailAddress } from '@/lib/security/input-sanitization'
 import { buildWelcomeEmailHtml } from '@/lib/welcome/templates'
 import { buildInboxPath } from '@/lib/inbox/inbox-url'
+import { isEmailConfigured, sendEmail } from '@/lib/email/send-email'
 
 export async function POST(request: NextRequest) {
   try {
@@ -25,38 +26,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, emailSent: false })
     }
 
-    const brevoApiKey =
-      process.env.BREVO_TRANSACTIONAL_API_KEY || process.env.NEXT_PUBLIC_BREVO_API_KEY
-
-    if (!brevoApiKey) {
-      console.warn('[Welcome] Brevo API key not configured, skipping welcome email')
+    if (!isEmailConfigured()) {
+      console.warn('[Welcome] RESEND_API_KEY not configured, skipping welcome email')
       return NextResponse.json({ success: true, emailSent: false })
     }
 
-    try {
-      await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: {
-          accept: 'application/json',
-          'api-key': brevoApiKey,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          sender: {
-            name: process.env.EMAIL_SENDER_NAME || 'WhisprSpace',
-            email: process.env.EMAIL_SENDER || 'admin@whisprspace.com',
-          },
-          to: [{ email }],
-          subject: "You're in. Here's what to do first on WhisprSpace.",
-          htmlContent: buildWelcomeEmailHtml(inboxUrl, gettingStartedUrl),
-        }),
-      })
-    } catch (err) {
-      console.error('[Welcome] Brevo email failed:', err)
-      return NextResponse.json({ success: true, emailSent: false })
-    }
+    const result = await sendEmail({
+      to: email,
+      subject: "You're in. Here's what to do first on WhisprSpace.",
+      html: buildWelcomeEmailHtml(inboxUrl, gettingStartedUrl),
+    })
 
-    return NextResponse.json({ success: true, emailSent: true })
+    return NextResponse.json({ success: true, emailSent: result.ok })
   } catch (error) {
     console.error('[Welcome] Unexpected error:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

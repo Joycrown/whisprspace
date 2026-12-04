@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { sendEmail } from '@/lib/email/send-email'
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -19,29 +20,12 @@ const addDays = (date: Date, days: number) => {
 }
 
 const sendExpiryReminder = async (email: string, username: string, expiresAt: string) => {
-  const brevoApiKey = process.env.BREVO_TRANSACTIONAL_API_KEY || process.env.NEXT_PUBLIC_BREVO_API_KEY
-  if (!brevoApiKey) {
-    console.error('Brevo API Key missing')
-    return false
-  }
-
   const formattedDate = new Date(expiresAt).toLocaleDateString()
 
-  const emailResponse = await fetch('https://api.brevo.com/v3/smtp/email', {
-    method: 'POST',
-    headers: {
-      'accept': 'application/json',
-      'api-key': brevoApiKey,
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({
-      sender: {
-        name: process.env.EMAIL_SENDER_NAME || 'WhisprSpace',
-        email: process.env.EMAIL_SENDER || 'admin@whisprspace.com',
-      },
-      to: [{ email }],
-      subject: 'Your WhisprSpace Premium expires soon',
-      htmlContent: `
+  const result = await sendEmail({
+    to: email,
+    subject: 'Your WhisprSpace Premium expires soon',
+    html: `
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -107,16 +91,9 @@ const sendExpiryReminder = async (email: string, username: string, expiresAt: st
 </body>
 </html>
       `,
-    }),
   })
 
-  if (!emailResponse.ok) {
-    const errorData = await emailResponse.json().catch(() => ({}))
-    console.error('Brevo API Error:', errorData)
-    return false
-  }
-
-  return true
+  return result.ok
 }
 
 export async function GET(request: NextRequest) {

@@ -1,9 +1,10 @@
 'use client';
 
-import React, { Fragment, useState } from 'react';
+import React, { Fragment, useEffect, useState } from 'react';
 import { Dialog, Transition } from '@headlessui/react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { X, MessageSquare, Clock, Sparkles, Loader2 } from 'lucide-react';
+import { X, MessageSquare, Clock, Sparkles, Loader2, ImageDown } from 'lucide-react';
 import { DirectMessage, Conversation, fetchMessages } from '@/lib/messaging/messaging-service';
 import { format } from 'date-fns';
 import { useUserStore } from '@/store/userStore';
@@ -11,6 +12,15 @@ import { useUserStore } from '@/store/userStore';
 // localStorage key the create-thread page reads to prefill the form + link the
 // conversation so its messages import after the thread is created.
 export const INBOX_THREAD_DRAFT_KEY = 'inbox_thread_draft';
+
+const InboxMessageExport = dynamic(() => import('./InboxMessageExport'), {
+  ssr: false,
+  loading: () => (
+    <div className="flex justify-center py-10">
+      <Loader2 className="h-5 w-5 animate-spin text-gray-500" />
+    </div>
+  ),
+});
 
 interface MessageModalProps {
   isOpen: boolean;
@@ -30,8 +40,14 @@ const MessageModal: React.FC<MessageModalProps> = ({
   const isGuest = session.user?.isAnonymous ?? false;
 
   const [preparing, setPreparing] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) setExporting(false);
+  }, [isOpen, message?.id]);
 
   const alreadyConverted = Boolean(conversation?.convertedThreadId);
+  const canExport = Boolean(session.user && message?.content?.trim());
   const canTurnIntoThread = Boolean(
     session.isAuthenticated && !isGuest && conversation?.id && !alreadyConverted
   );
@@ -106,7 +122,7 @@ const MessageModal: React.FC<MessageModalProps> = ({
                     className="text-lg font-medium leading-6 text-white flex items-center gap-2"
                   >
                     <MessageSquare className="w-5 h-5 text-purple-500" />
-                    Anonymous Message
+                    {exporting ? 'Share as image' : 'Anonymous Message'}
                   </Dialog.Title>
                   <button
                     type="button"
@@ -117,6 +133,10 @@ const MessageModal: React.FC<MessageModalProps> = ({
                   </button>
                 </div>
 
+                {exporting ? (
+                  <InboxMessageExport message={message.content.trim()} onBack={() => setExporting(false)} />
+                ) : (
+                <>
                 <div className="mt-2">
                   <div className="bg-gray-800/50 rounded-lg p-4 border border-gray-700/50">
                     <p className="text-gray-200 whitespace-pre-wrap break-words text-base leading-relaxed">
@@ -133,7 +153,17 @@ const MessageModal: React.FC<MessageModalProps> = ({
                   <span>One-time message</span>
                 </div>
 
-                <div className="mt-6 flex justify-end gap-3">
+                <div className="mt-6 flex flex-wrap justify-end gap-3">
+                  {canExport && (
+                    <button
+                      type="button"
+                      onClick={() => setExporting(true)}
+                      className="inline-flex items-center gap-2 justify-center rounded-md border border-purple-500/40 bg-purple-500/10 px-4 py-2 text-sm font-medium text-purple-200 hover:bg-purple-500/20 focus:outline-none"
+                    >
+                      <ImageDown className="w-4 h-4" />
+                      Share as image
+                    </button>
+                  )}
                   {canTurnIntoThread && (
                     <button
                       type="button"
@@ -157,6 +187,8 @@ const MessageModal: React.FC<MessageModalProps> = ({
                     Close
                   </button>
                 </div>
+                </>
+                )}
               </Dialog.Panel>
             </Transition.Child>
           </div>
