@@ -1,7 +1,8 @@
 'use client'
 
-import { forwardRef, useLayoutEffect, useRef, useState } from 'react'
+import { forwardRef } from 'react'
 import { FaFacebook, FaInstagram, FaThreads, FaTiktok, FaXTwitter } from 'react-icons/fa6'
+import { useShrinkToFit } from '@/lib/hooks/useShrinkToFit'
 import type { AspectRatio, CarouselReply, ReplySlide } from '@/lib/prompts/carousel-layout'
 import type { IcebreakerTallyEntry } from '@/lib/prompts/icebreaker-results'
 
@@ -28,21 +29,12 @@ function baseSizes(ratio: AspectRatio, question: string, answer: string) {
 }
 
 function QuestionReplyBody({ ratio, question, reply, isPrompt }: { ratio: AspectRatio; question: string; reply: CarouselReply; isPrompt: boolean }) {
-  const frameRef = useRef<HTMLDivElement>(null)
-  const contentRef = useRef<HTMLDivElement>(null)
-  const [shrink, setShrink] = useState(0)
   const base = baseSizes(ratio, question, reply.content)
-  const questionSize = Math.max(MIN_QUESTION_SIZE, base.question - shrink * FIT_STEP)
-  const answerSize = Math.max(MIN_ANSWER_SIZE, base.answer - shrink * FIT_STEP)
+  const maxSteps = Math.ceil(Math.max(base.question - MIN_QUESTION_SIZE, base.answer - MIN_ANSWER_SIZE, 0) / FIT_STEP)
+  const { frameRef, contentRef, step } = useShrinkToFit(maxSteps)
+  const questionSize = Math.max(MIN_QUESTION_SIZE, base.question - step * FIT_STEP)
+  const answerSize = Math.max(MIN_ANSWER_SIZE, base.answer - step * FIT_STEP)
   const isStory = ratio === 'story'
-
-  useLayoutEffect(() => {
-    const frame = frameRef.current
-    const content = contentRef.current
-    if (!frame || !content) return
-    const atFloor = questionSize === MIN_QUESTION_SIZE && answerSize === MIN_ANSWER_SIZE
-    if (content.offsetHeight > frame.clientHeight && !atFloor) setShrink((value) => value + 1)
-  }, [questionSize, answerSize])
 
   return (
     <div ref={frameRef} style={{ position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'center', flex: 1, minHeight: 0, overflow: 'hidden' }}>

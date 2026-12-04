@@ -5,6 +5,7 @@ import {
   sanitizeHttpUrl,
   sanitizeSingleLineInput,
 } from '@/lib/security/input-sanitization';
+import { isEmailConfigured, sendEmail } from '@/lib/email/send-email';
 
 export async function POST(request: Request) {
   try {
@@ -29,29 +30,14 @@ export async function POST(request: Request) {
     const safeThreadTitleHtml = escapeHtml(safeThreadTitle);
     const safeInviteUrlHtml = escapeHtml(inviteUrl);
 
-    const brevoApiKey = process.env.BREVO_TRANSACTIONAL_API_KEY || process.env.NEXT_PUBLIC_BREVO_API_KEY;
-    if (!brevoApiKey) {
-      console.error('Brevo API Key missing');
+    if (!isEmailConfigured()) {
       return NextResponse.json({ error: 'Server configuration error' }, { status: 500 });
     }
 
-    const subject = `You\u2019re invited to "${safeThreadTitle}"`;
-
-    const emailResponse = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: {
-        accept: 'application/json',
-        'api-key': brevoApiKey,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        sender: {
-              name: process.env.EMAIL_SENDER_NAME || 'WhisprSpace',
-              email: process.env.EMAIL_SENDER || 'admin@whisprspace.com',
-        },
-        to: [{ email }],
-        subject,
-        htmlContent: `
+    const emailResult = await sendEmail({
+        to: email,
+        subject: `You\u2019re invited to "${safeThreadTitle}"`,
+        html: `
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -113,12 +99,9 @@ export async function POST(request: Request) {
 </body>
 </html>
         `,
-      }),
     });
 
-    if (!emailResponse.ok) {
-      const errorData = await emailResponse.json().catch(() => ({}));
-      console.error('Brevo API Error:', errorData);
+    if (!emailResult.ok) {
       return NextResponse.json({ error: 'Failed to send email' }, { status: 500 });
     }
 

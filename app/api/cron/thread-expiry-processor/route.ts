@@ -15,9 +15,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/core/supabase/admin-client'
-
-const BREVO_API_KEY =
-  process.env.BREVO_TRANSACTIONAL_API_KEY || process.env.NEXT_PUBLIC_BREVO_API_KEY || ''
+import { isEmailConfigured, sendEmail } from '@/lib/email/send-email'
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://whisprspace.com'
 
@@ -159,7 +157,7 @@ async function processExpiredThread(thread: {
     .eq('id', thread.creator_id)
     .single()
 
-  if (!creator?.email || !BREVO_API_KEY) return
+  if (!creator?.email || !isEmailConfigured()) return
 
   // 6. Convert numbers into human language — the actual product
   const humanized = humanizeImpact(participantCount, perspectiveCount, reactionCount, durationHours)
@@ -271,20 +269,9 @@ async function sendSummaryEmail(
     </div>
   `
 
-  await fetch('https://api.brevo.com/v3/smtp/email', {
-    method: 'POST',
-    headers: {
-      'api-key': BREVO_API_KEY,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      sender: {
-        name: process.env.EMAIL_SENDER_NAME || 'WhisprSpace',
-        email: process.env.EMAIL_SENDER || 'admin@whisprspace.com',
-      },
-      to: [{ email: creator.email }],
-      subject: "Your discussion just closed. Here's its story.",
-      htmlContent: html,
-    }),
+  await sendEmail({
+    to: creator.email,
+    subject: "Your discussion just closed. Here's its story.",
+    html,
   })
 }

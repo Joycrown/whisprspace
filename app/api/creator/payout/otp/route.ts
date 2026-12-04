@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { enforceRateLimit, withRateLimitHeaders } from '@/lib/security/rate-limit'
 import { resolveUserFromRequest } from '@/lib/security/request-auth'
+import { isEmailConfigured, sendEmail } from '@/lib/email/send-email'
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -44,10 +45,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to generate verification code' }, { status: 500 })
     }
 
-    // Send via Brevo
-    const brevoApiKey = process.env.BREVO_TRANSACTIONAL_API_KEY || process.env.NEXT_PUBLIC_BREVO_API_KEY
-    if (!brevoApiKey) {
-      console.error('Brevo API Key missing')
+    if (!isEmailConfigured()) {
       return NextResponse.json({ error: 'Email service not configured' }, { status: 500 })
     }
 
@@ -61,21 +59,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'User email not found' }, { status: 400 })
     }
 
-    const emailResponse = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: {
-        'accept': 'application/json',
-        'api-key': brevoApiKey,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        sender: {
-          name: process.env.EMAIL_SENDER_NAME || 'WhisprSpace',
-          email: process.env.EMAIL_SENDER || 'admin@whisprspace.com',
-        },
-        to: [{ email: userData.email }],
+    const emailResult = await sendEmail({
+        to: userData.email,
         subject: 'Withdrawal Verification Code - WhisprSpace',
-        htmlContent: `
+        html: `
           <!DOCTYPE html>
           <html>
           <body style="font-family: sans-serif; padding: 20px; color: #1f2937;">
@@ -92,11 +79,9 @@ export async function POST(request: NextRequest) {
           </body>
           </html>
         `,
-      }),
     })
 
-    if (!emailResponse.ok) {
-      console.error('Failed to send payout OTP email')
+    if (!emailResult.ok) {
       return NextResponse.json({ error: 'Failed to send verification code' }, { status: 500 })
     }
 

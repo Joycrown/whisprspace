@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { getTrustedAppBaseUrl } from '@/lib/security/app-url';
 import { enforceRateLimit, getClientIp, withRateLimitHeaders } from '@/lib/security/rate-limit';
 import { sanitizeEmailAddress } from '@/lib/security/input-sanitization';
+import { isEmailConfigured, sendEmail } from '@/lib/email/send-email';
 
 // Initialize Supabase Admin Client
 const supabaseAdmin = createClient(
@@ -76,29 +77,14 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Failed to generate reset link (no link)' }, { status: 500 });
     }
 
-    // Send email via Brevo
-    const brevoApiKey = process.env.BREVO_TRANSACTIONAL_API_KEY || process.env.NEXT_PUBLIC_BREVO_API_KEY;
-
-    if (!brevoApiKey) {
-        console.error('Brevo API Key missing');
+    if (!isEmailConfigured()) {
         return NextResponse.json({ error: 'Server configuration error' }, { status: 500 });
     }
 
-    const emailResponse = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: {
-        'accept': 'application/json',
-        'api-key': brevoApiKey,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        sender: {
-          name: process.env.EMAIL_SENDER_NAME || 'WhisprSpace',
-          email: process.env.EMAIL_SENDER || 'admin@whisprspace.com',
-        },
-        to: [{ email: normalizedEmail }],
+    const emailResult = await sendEmail({
+        to: normalizedEmail,
         subject: 'Reset Your Password - WhisprSpace',
-        htmlContent: `
+        html: `
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -171,12 +157,9 @@ export async function POST(request: NextRequest) {
 </body>
 </html>
         `,
-      }),
     });
 
-    if (!emailResponse.ok) {
-      const errorData = await emailResponse.json();
-      console.error('Brevo API Error:', errorData);
+    if (!emailResult.ok) {
       return NextResponse.json({ error: 'Failed to send email' }, { status: 500 });
     }
 
