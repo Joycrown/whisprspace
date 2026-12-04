@@ -159,7 +159,7 @@ export default function InboxMessageExport({ message, onBack }: InboxMessageExpo
           value={reply}
           onChange={(event) => setReply(event.target.value.slice(0, REPLY_MAX))}
           rows={2}
-          placeholder="Add your reply (optional)"
+          placeholder="Add your comment (optional)"
           className="w-full resize-none rounded-xl border border-gray-700 bg-gray-800/60 px-3 py-2.5 text-sm text-white placeholder:text-gray-500 focus:border-purple-500/70 focus:outline-none"
         />
         <p className="mt-1 text-right text-[11px] text-gray-500">{reply.length}/{REPLY_MAX}</p>
