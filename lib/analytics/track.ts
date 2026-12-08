@@ -15,6 +15,8 @@ export type AnalyticsEvent =
   | 'message_opened'
   | 'message_converted_to_discussion'
   | 'ask_page_viewed'
+  | 'wrap_finale_exported'
+  | 'wrap_answer_exported'
   | 'discussion_opened'
   | 'discussion_created'
   | 'discussion_reply_sent'

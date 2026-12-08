@@ -9,7 +9,7 @@ async function resolvePromptOwner(request: NextRequest, promptId: string) {
 
   const { data: prompt, error } = await supabaseAdmin
     .from('prompts')
-    .select('id, creator_id, question, mode, category, library_key, response_count, view_count, expires_at, is_saved, export_count, response_format, options, correct_option_index, created_at')
+    .select('id, creator_id, question, mode, category, library_key, response_count, view_count, expires_at, is_saved, export_count, response_format, options, correct_option_index, series_key, series_step, keep_until, created_at')
     .eq('id', promptId)
     .is('deleted_at', null)
     .maybeSingle()

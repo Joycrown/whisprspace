@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
-import { Bookmark, Download, Loader2, MessageCircle, Share2, Star } from 'lucide-react'
+import { Bookmark, Download, ImageDown, Loader2, MessageCircle, Share2, Star } from 'lucide-react'
 import type { PromptCategory, PromptDetail, PromptResponse } from '@/lib/prompts/types'
 import type { ThreadCategory } from '@/types'
 import { promptApi } from '@/lib/prompts/api-client'
@@ -12,11 +12,13 @@ import { buildIcebreakerResults } from '@/lib/prompts/icebreaker-results'
 import ResponsePicker from '@/components/features/prompts/ResponsePicker'
 import AskViewCount, { formatCompactCount } from '@/components/features/prompts/AskViewCount'
 import PromptShareCard from '@/components/features/prompts/PromptShareCard'
+import { WRAP_BUTTON_GRADIENT, WRAP_PAGE_BACKGROUND, WrapPanel, WrapSection } from '@/components/features/prompts/WrapFestive'
 import { useShareLink } from '@/lib/hooks/useShareLink'
 import { ShareDropdown } from '@/components/features/inbox/ShareDropdown'
 import { useUserStore } from '@/store/userStore'
 import { useToast } from '@/components/ui/Toast'
 import { buildPromptPath } from '@/lib/prompts/prompt-url'
+import { formatSeriesDate, getPromptSeries } from '@/lib/prompts/series'
 import BackButton from '@/components/navigation/BackButton'
 
 const promptToThreadCategory: Record<PromptCategory, ThreadCategory> = {
@@ -27,6 +29,7 @@ const promptToThreadCategory: Record<PromptCategory, ThreadCategory> = {
   campus: 'education',
   general: 'general',
   icebreakers: 'lifestyle',
+  wrap2026: 'lifestyle',
 }
 
 export default function ManagePromptPage() {
@@ -166,11 +169,13 @@ export default function ManagePromptPage() {
   const highlightable = isChoice ? commentedChoiceResponses : detail.responses
   const getOptionLabel = (response: PromptResponse) =>
     isChoice && response.option_index !== null ? detail.options![response.option_index] ?? null : null
+  const series = getPromptSeries(detail.series_key)
+  const isKept = Boolean(detail.keep_until && new Date(detail.keep_until).getTime() > Date.now())
 
-  return <main className="min-h-screen bg-[#0A0A10] px-4 py-8 text-[#F2F2F6]"><div className="mx-auto max-w-2xl"><BackButton fallbackHref="/curiosity-ask" className="mb-6 inline-flex items-center gap-1 text-sm text-[#8F8FA3] hover:text-white" iconClassName="h-4 w-4" /><div className="rounded-2xl border border-[#23232E] bg-[#12121A] p-5 md:p-7"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-medium uppercase tracking-[0.17em] text-[#C4B5FD]">{detail.mode === 'open' ? 'Public ask' : 'Private ask'}</p><h1 className="mt-2 text-2xl font-medium leading-snug">{detail.question}</h1></div><span className="shrink-0 rounded-full bg-[#8B5CF6]/10 px-3 py-1 text-xs text-[#C4B5FD]">{detail.response_count} answers</span></div><p className="mt-4 text-sm text-[#8F8FA3]">{!detail.expires_at ? 'Always open' : isLive ? `Closes ${new Date(detail.expires_at).toLocaleString()}` : detail.is_saved ? 'Closed · Saved permanently' : 'Closed'}</p><div className="mt-4 grid grid-cols-3 gap-2"><div className="rounded-xl border border-[#2A2A38] bg-white/[0.02] px-3 py-2.5"><AskViewCount count={detail.view_count ?? 0} className="text-lg font-semibold text-[#F2F2F6]" /><p className="mt-0.5 text-[11px] text-[#8F8FA3]">saw it</p></div><div className="rounded-xl border border-[#2A2A38] bg-white/[0.02] px-3 py-2.5"><p className="text-lg font-semibold text-[#F2F2F6]">{formatCompactCount(detail.response_count)}</p><p className="mt-0.5 text-[11px] text-[#8F8FA3]">answered</p></div><div className="rounded-xl border border-[#2A2A38] bg-white/[0.02] px-3 py-2.5"><p className="text-lg font-semibold text-[#F2F2F6]">{detail.view_count ? `${Math.min(100, Math.round((detail.response_count / detail.view_count) * 100))}%` : '—'}</p><p className="mt-0.5 text-[11px] text-[#8F8FA3]">answer rate</p></div></div><div className="mt-5 flex flex-wrap gap-2"><button ref={shareButtonRef} onClick={openSharePicker} className="flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-[#2A2A38] px-4 py-2.5 text-xs hover:border-[#8B5CF6]/50 sm:text-sm"><Share2 className="h-4 w-4 shrink-0" />{copied ? 'Copied' : 'Share'}</button>{!detail.is_saved && <button onClick={save} disabled={saving} className={`flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl border px-4 py-2.5 text-xs sm:text-sm ${session.user?.isPremium ? 'border-[#5DCAA5]/30 bg-[#5DCAA5]/10 text-[#5DCAA5] hover:bg-[#5DCAA5]/20' : 'border-[#2A2A38] text-[#5C5C6E]'}`}><Bookmark className="h-4 w-4 shrink-0" />{saving ? 'Saving…' : 'Save ask'}{!session.user?.isPremium && <span className="text-[10px] text-[#EF9F27]">Premium</span>}</button>}{!isChoice && <button onClick={openFloor} disabled={!starred.length} className="flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-[#F97316]/40 bg-[#F97316]/[0.05] px-4 py-2.5 text-xs text-[#FCA46A] hover:border-[#F97316]/70 hover:bg-[#F97316]/[0.09] disabled:opacity-40 sm:text-sm"><MessageCircle className="h-4 w-4 shrink-0" />Open for discussion</button>}<Link href={`/curiosity-ask/${promptId}/export`} className={`flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs sm:text-sm ${starred.length || isChoice ? 'bg-gradient-to-r from-[#8B5CF6] to-[#F97316] text-white' : 'pointer-events-none bg-white/[0.04] text-[#5C5C6E]'}`}><Download className="h-4 w-4 shrink-0" />Export {starred.length ? `(${starred.length})` : ''}</Link></div></div>{error && <p className="mt-4 rounded-xl border border-red-400/25 bg-red-400/10 px-4 py-3 text-sm text-red-200">{error}</p>}
+  return <main className="min-h-screen bg-[#0A0A10] px-4 py-8 text-[#F2F2F6]" style={series ? { background: WRAP_PAGE_BACKGROUND } : undefined}><div className="mx-auto max-w-2xl"><BackButton fallbackHref={series ? series.path : '/curiosity-ask'} className="mb-6 inline-flex items-center gap-1 text-sm text-[#8F8FA3] hover:text-white" iconClassName="h-4 w-4" /><WrapPanel festive={Boolean(series)} className="p-5 md:p-7" scale={0.55} watermark density="full"><div className="flex items-start justify-between gap-3"><div><p className={`text-xs font-medium uppercase tracking-[0.17em] ${series ? 'text-[#C8C8D2]' : 'text-[#C4B5FD]'}`}>{detail.mode === 'open' ? 'Public ask' : 'Private ask'}{series && detail.series_step && <Link href={series.path} className="ml-2 font-semibold text-[#F5C451] hover:text-white">· {series.name}, Day {detail.series_step}</Link>}</p><h1 className="mt-2 text-2xl font-medium leading-snug">{detail.question}</h1></div><span className="shrink-0 rounded-full bg-[#8B5CF6]/10 px-3 py-1 text-xs text-[#C4B5FD]">{detail.response_count} answers</span></div><p className="mt-4 text-sm text-[#8F8FA3]">{!detail.expires_at ? 'Always open' : isLive ? `Closes ${new Date(detail.expires_at).toLocaleString()}` : detail.is_saved ? 'Closed · Saved permanently' : isKept && series ? `Closed · Kept until ${formatSeriesDate(series.keepUntil)} for your wrap` : 'Closed'}</p><div className="mt-4 grid grid-cols-3 gap-2"><div className="rounded-xl border border-[#2A2A38] bg-white/[0.02] px-3 py-2.5"><AskViewCount count={detail.view_count ?? 0} className="text-lg font-semibold text-[#F2F2F6]" /><p className="mt-0.5 text-[11px] text-[#8F8FA3]">saw it</p></div><div className="rounded-xl border border-[#2A2A38] bg-white/[0.02] px-3 py-2.5"><p className="text-lg font-semibold text-[#F2F2F6]">{formatCompactCount(detail.response_count)}</p><p className="mt-0.5 text-[11px] text-[#8F8FA3]">answered</p></div><div className="rounded-xl border border-[#2A2A38] bg-white/[0.02] px-3 py-2.5"><p className="text-lg font-semibold text-[#F2F2F6]">{detail.view_count ? `${Math.min(100, Math.round((detail.response_count / detail.view_count) * 100))}%` : '—'}</p><p className="mt-0.5 text-[11px] text-[#8F8FA3]">answer rate</p></div></div><div className="mt-5 flex flex-wrap gap-2"><button ref={shareButtonRef} onClick={openSharePicker} className="flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-[#2A2A38] px-4 py-2.5 text-xs hover:border-[#8B5CF6]/50 sm:text-sm"><Share2 className="h-4 w-4 shrink-0" />{copied ? 'Copied' : 'Share'}</button>{!detail.is_saved && <button onClick={save} disabled={saving} className={`flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl border px-4 py-2.5 text-xs sm:text-sm ${session.user?.isPremium ? 'border-[#5DCAA5]/30 bg-[#5DCAA5]/10 text-[#5DCAA5] hover:bg-[#5DCAA5]/20' : 'border-[#2A2A38] text-[#5C5C6E]'}`}><Bookmark className="h-4 w-4 shrink-0" />{saving ? 'Saving…' : 'Save ask'}{!session.user?.isPremium && <span className="text-[10px] text-[#EF9F27]">Premium</span>}</button>}{!isChoice && <button onClick={openFloor} disabled={!starred.length} className="flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-[#F97316]/40 bg-[#F97316]/[0.05] px-4 py-2.5 text-xs text-[#FCA46A] hover:border-[#F97316]/70 hover:bg-[#F97316]/[0.09] disabled:opacity-40 sm:text-sm"><MessageCircle className="h-4 w-4 shrink-0" />Open for discussion</button>}{series ? <Link href={`/curiosity-ask/${promptId}/export`} className={`flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs sm:text-sm ${highlightable.length || isChoice ? `bg-gradient-to-r text-white ${WRAP_BUTTON_GRADIENT}` : 'pointer-events-none bg-white/[0.04] text-[#5C5C6E]'}`}><ImageDown className="h-4 w-4 shrink-0" />Share as image</Link> : <Link href={`/curiosity-ask/${promptId}/export`} className={`flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs sm:text-sm ${starred.length || isChoice ? 'bg-gradient-to-r from-[#8B5CF6] to-[#F97316] text-white' : 'pointer-events-none bg-white/[0.04] text-[#5C5C6E]'}`}><Download className="h-4 w-4 shrink-0" />Export {starred.length ? `(${starred.length})` : ''}</Link>}</div></WrapPanel>{error && <p className="mt-4 rounded-xl border border-red-400/25 bg-red-400/10 px-4 py-3 text-sm text-red-200">{error}</p>}
 
     {isChoice && results && (
-      <div className="mt-8">
+      <WrapSection festive={Boolean(series)} className="mt-8">
         <h2 className="text-lg font-medium">Results</h2>
         <p className="mt-1 text-sm text-[#8F8FA3]">Only you can see this. The true answer is never shown to participants.{isLive && ' You can change which one is true while the ask is still live.'}</p>
         <div className="mt-4 space-y-3">
@@ -198,11 +203,11 @@ export default function ManagePromptPage() {
           ))}
         </div>
         <p className="mt-4 rounded-xl border border-[#2A2A38] bg-white/[0.02] px-4 py-3 text-sm text-[#C4B5FD]">{results.headline}</p>
-      </div>
+      </WrapSection>
     )}
 
-    <div className="mt-8 flex items-center justify-between"><div><h2 className="text-lg font-medium">Choose highlights</h2><p className="mt-1 text-sm text-[#8F8FA3]">{isChoice ? 'Answers with a comment can be starred to feature in your export.' : 'Nothing is selected for you. Star the answers you want to keep, export, or open as a discussion.'}</p></div><Star className="h-5 w-5 text-[#FCA46A]" /></div>
-    <div className="mt-4 max-h-[60vh] overflow-y-auto pr-1"><ResponsePicker responses={highlightable} changingId={changingId} onToggle={toggle} getOptionLabel={isChoice ? getOptionLabel : undefined} /></div>
+    <WrapSection festive={Boolean(series)} className="mt-8"><div className="flex items-center justify-between"><div><h2 className="text-lg font-medium">Choose highlights</h2><p className="mt-1 text-sm text-[#8F8FA3]">{isChoice ? 'Answers with a comment can be starred to feature in your export.' : 'Nothing is selected for you. Star the answers you want to keep, export, or open as a discussion.'}</p></div><Star className="h-5 w-5 text-[#FCA46A]" /></div>
+    <div className="mt-4 max-h-[60vh] overflow-y-auto pr-1"><ResponsePicker responses={highlightable} changingId={changingId} onToggle={toggle} getOptionLabel={isChoice ? getOptionLabel : undefined} onShare={series ? (response) => router.push(`/curiosity-ask/${promptId}/export?response=${response.id}`) : undefined} festive={Boolean(series)} /></div></WrapSection>
     </div>
 
     {showDropdown && (
@@ -224,7 +229,7 @@ export default function ManagePromptPage() {
     )}
 
     <div className="pointer-events-none fixed -left-[2000px] top-0">
-      <PromptShareCard ref={shareCardRef} question={detail.question} expiresAt={detail.expires_at} promptUrl={promptUrl} />
+      <PromptShareCard ref={shareCardRef} question={detail.question} expiresAt={detail.expires_at} promptUrl={promptUrl} series={series && detail.series_step ? { name: series.name, step: detail.series_step, total: series.steps.length } : undefined} />
     </div>
   </main>
 }

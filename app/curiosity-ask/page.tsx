@@ -3,11 +3,13 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowUpRight, Loader2, MessageSquarePlus, Sparkles } from 'lucide-react'
+import { ArrowUpRight, Gift, Loader2, MessageSquarePlus, Sparkles } from 'lucide-react'
 import { useUserStore } from '@/store/userStore'
 import { promptApi } from '@/lib/prompts/api-client'
 import type { Prompt } from '@/lib/prompts/types'
 import { describePromptStatus as getStatus } from '@/lib/prompts/status'
+import { WRAP_2026, isSeriesAvailable, isSeriesLaunchOpen } from '@/lib/prompts/series'
+import { WRAP_BACKGROUND, WRAP_BUTTON_GRADIENT, WRAP_GOLD, WrapConfettiLayer, WrapPanel } from '@/components/features/prompts/WrapFestive'
 
 export default function CuriosityAskPage() {
   const router = useRouter()
@@ -42,6 +44,12 @@ export default function CuriosityAskPage() {
   }
 
   const visible = prompts
+  const wrapSteps = prompts.filter((prompt) => prompt.series_key === WRAP_2026.key).map((prompt) => prompt.series_step)
+  const wrapPosted = wrapSteps.length
+  const wrapTotal = WRAP_2026.steps.length
+  const wrapNext = WRAP_2026.steps.find((step) => !wrapSteps.includes(step.step)) ?? null
+  const showWrap = !loading && isSeriesAvailable(WRAP_2026) && (wrapPosted > 0 || isSeriesLaunchOpen(WRAP_2026))
+  const wrapAction = wrapPosted === 0 ? 'Start my wrap' : wrapNext && isSeriesLaunchOpen(WRAP_2026) ? `Post Day ${wrapNext.step}` : 'Build my wrap'
 
   return (
     <div className="min-h-screen bg-[#0A0A10] px-4 py-8 text-[#F2F2F6] md:py-12">
@@ -63,6 +71,26 @@ export default function CuriosityAskPage() {
           </Link>
         </div>
 
+        {showWrap && (
+          <Link
+            href={wrapNext && isSeriesLaunchOpen(WRAP_2026) ? `${WRAP_2026.path}?post=${wrapNext.step}` : WRAP_2026.path}
+            className="group mb-6 block transition-transform hover:-translate-y-0.5"
+          >
+            <WrapPanel className="p-4 md:p-5" scale={0.5} watermark density="full">
+              <div className="flex items-center gap-4">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#F5C451]/40 bg-[#F5C451]/15"><Gift className="h-5 w-5" style={{ color: WRAP_GOLD }} /></span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-white">{WRAP_2026.name}</p>
+                  <p className="mt-0.5 text-xs text-[#C8C8D2]">
+                    {wrapPosted === 0 ? `${wrapTotal} questions, one a day. Get your year, according to your people.` : `${wrapPosted} of ${wrapTotal} posted`}
+                  </p>
+                </div>
+                <span className={`shrink-0 rounded-lg bg-gradient-to-r px-3 py-2 text-xs font-semibold text-white ${WRAP_BUTTON_GRADIENT}`}>{wrapAction}</span>
+              </div>
+            </WrapPanel>
+          </Link>
+        )}
+
         {loading ? (
           <div className="flex justify-center py-16">
             <Loader2 className="h-6 w-6 animate-spin text-[#8F8FA3]" />
@@ -73,19 +101,24 @@ export default function CuriosityAskPage() {
           </div>
         ) : (
           <div className="grid gap-2">
-            {visible.map((prompt) => (
-              <Link
-                key={prompt.id}
-                href={`/curiosity-ask/${prompt.id}/manage`}
-                className="group flex min-w-0 items-center justify-between gap-4 rounded-xl border border-[#3B354E] bg-[#111019]/70 p-4 transition-colors hover:border-purple-500/60"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-[#F2F2F6]">{prompt.question}</p>
-                  <p className="mt-1 truncate text-xs text-[#8F8FA3]">{prompt.response_count} answers · {getStatus(prompt)}</p>
-                </div>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-[#8F8FA3] transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
-              </Link>
-            ))}
+            {visible.map((prompt) => {
+              const isWrap = prompt.series_key === WRAP_2026.key && Boolean(prompt.series_step)
+              return (
+                <Link
+                  key={prompt.id}
+                  href={`/curiosity-ask/${prompt.id}/manage`}
+                  className={`group relative flex min-w-0 items-center justify-between gap-4 rounded-xl border p-4 transition-colors ${isWrap ? 'isolate overflow-hidden border-[#F5C451]/35 hover:border-[#F5C451]/60' : 'border-[#3B354E] bg-[#111019]/70 hover:border-purple-500/60'}`}
+                  style={isWrap ? { background: WRAP_BACKGROUND } : undefined}
+                >
+                  {isWrap && <WrapConfettiLayer />}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-[#F2F2F6]">{prompt.question}</p>
+                    <p className="mt-1 truncate text-xs text-[#8F8FA3]">{isWrap && <span className="font-semibold" style={{ color: WRAP_GOLD }}>2026 Wrap · Day {prompt.series_step} · </span>}{prompt.response_count} answers · {getStatus(prompt)}</p>
+                  </div>
+                  <ArrowUpRight className={`h-4 w-4 shrink-0 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 ${isWrap ? 'text-[#F5C451]' : 'text-[#8F8FA3]'}`} />
+                </Link>
+              )
+            })}
           </div>
         )}
       </div>

@@ -1,4 +1,5 @@
-export const PROMPT_CATEGORIES = ['work', 'money', 'love', 'family', 'campus', 'general', 'icebreakers'] as const
+export const PROMPT_CATEGORIES = ['work', 'money', 'love', 'family', 'campus', 'general', 'icebreakers', 'wrap2026'] as const
+export const PICKER_CATEGORIES = PROMPT_CATEGORIES.filter((category) => category !== 'wrap2026')
 export const PROMPT_DURATIONS = ['24h', '48h', '7d'] as const
 export const PROMPT_RESPONSE_FORMATS = ['text', 'choice'] as const
 
@@ -35,6 +36,9 @@ export interface Prompt {
   view_count?: number
   response_format: PromptResponseFormat
   options: string[] | null
+  series_key?: string | null
+  series_step?: number | null
+  keep_until?: string | null
   created_at: string
 }
 

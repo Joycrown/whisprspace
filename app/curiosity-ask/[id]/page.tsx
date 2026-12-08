@@ -3,13 +3,15 @@ import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import AskViewBeacon from '@/components/features/prompts/AskViewBeacon'
 import AskViewCount from '@/components/features/prompts/AskViewCount'
-import PromptDrop from '@/components/features/prompts/PromptDrop'
+import PromptDrop, { type WrapAskInfo } from '@/components/features/prompts/PromptDrop'
 import PublicAskResponses from '@/components/features/prompts/PublicAskResponses'
+import { AskCard, WRAP_BUTTON_GRADIENT, WRAP_GOLD, WRAP_PAGE_BACKGROUND } from '@/components/features/prompts/WrapFestive'
 import { siteConfig } from '@/lib/seo'
 import { describeWindow, getPublicAskWindowHours } from '@/lib/prompts/config'
 import { getPublicAsk, getPublicAskResponses, isAskClosed } from '@/lib/prompts/public'
 import type { PublicAsk, PublicAskResponsesPage } from '@/lib/prompts/public-types'
 import { buildPromptPath, extractPromptIdFromRef, isCanonicalPromptRef } from '@/lib/prompts/prompt-url'
+import { getPromptSeries } from '@/lib/prompts/series'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,6 +35,14 @@ async function loadAsk(ref: string): Promise<PublicAsk | null> {
 
 const isIndexableAsk = (ask: PublicAsk) => ask.is_official && !isAskClosed(ask)
 
+const wrapInfo = (ask: PublicAsk): WrapAskInfo | null => {
+  const series = getPromptSeries(ask.series_key)
+  if (!series || !ask.series_step) return null
+  return { key: series.key, name: series.name, step: ask.series_step, total: series.steps.length, path: series.path }
+}
+
+const signupHref = (path: string) => `/auth?force=1&view=signup&reason=prompt&redirect=${encodeURIComponent(path)}`
+
 export async function generateMetadata({ params }: PromptPageProps): Promise<Metadata> {
   const { id } = await params
   const ask = await loadAsk(id)
@@ -40,9 +50,12 @@ export async function generateMetadata({ params }: PromptPageProps): Promise<Met
 
   const canonicalPath = buildPromptPath({ id: ask.id, question: ask.question })
   const url = `${siteConfig.appUrl}${canonicalPath}`
-  const description = ask.mode === 'open'
-    ? 'Answer anonymously and see what everyone else said on WhisprSpace.'
-    : 'Answer anonymously on WhisprSpace. No name. No trace.'
+  const wrap = wrapInfo(ask)
+  const description = wrap
+    ? `Day ${wrap.step} of their 2026 Wrap. Answer anonymously on WhisprSpace. No name. No trace.`
+    : ask.mode === 'open'
+      ? 'Answer anonymously and see what everyone else said on WhisprSpace.'
+      : 'Answer anonymously on WhisprSpace. No name. No trace.'
   const ogImageUrl = `${siteConfig.appUrl}/curiosity-ask/${ask.id}/og`
   const isIndexable = siteConfig.indexingEnabled && isIndexableAsk(ask)
 
@@ -87,30 +100,39 @@ export default async function PromptPage({ params }: PromptPageProps) {
     }
   }
   const windowLabel = isPublic && ask.expires_at ? describeWindow(await getPublicAskWindowHours()) : null
+  const wrap = wrapInfo(ask)
 
   return (
-    <main className={`relative flex min-h-screen justify-center overflow-hidden bg-[#0A0A10] px-4 py-12 ${isPublic ? 'items-start' : 'items-center'}`}>
-      <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(ellipse 60% 45% at 50% 0%, rgba(139,92,246,0.14), transparent 70%)' }} />
+    <main
+      className={`relative flex min-h-screen justify-center overflow-hidden bg-[#0A0A10] px-4 py-12 ${isPublic ? 'items-start' : 'items-center'}`}
+      style={wrap ? { background: WRAP_PAGE_BACKGROUND } : undefined}
+    >
+      {!wrap && <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(ellipse 60% 45% at 50% 0%, rgba(139,92,246,0.14), transparent 70%)' }} />}
       <AskViewBeacon askId={ask.id} />
       <div className="relative w-full space-y-8">
         {closed ? (
-          <div className="mx-auto w-full max-w-lg rounded-2xl border border-[#23232E] bg-[#12121A] p-6 text-center md:p-8">
+          <AskCard festive={Boolean(wrap)} className="p-6 text-center md:p-8">
             <div className="flex items-center justify-center gap-3 text-xs">
-              <p className="font-medium uppercase tracking-[0.18em] text-[#C4B5FD]">This ask has closed</p>
+              {wrap ? (
+                <p className="font-semibold uppercase tracking-[0.18em]" style={{ color: WRAP_GOLD }}>{wrap.name} · Day {wrap.step} · Closed</p>
+              ) : (
+                <p className="font-medium uppercase tracking-[0.18em] text-[#C4B5FD]">This ask has closed</p>
+              )}
               <AskViewCount count={ask.view_count} className="text-[#8F8FA3]" />
             </div>
             <h1 className="mt-3 text-2xl font-medium leading-snug tracking-tight text-[#F2F2F6]">{ask.question}</h1>
             <p className="mt-3 text-sm text-[#8F8FA3]">
               {isPublic ? 'It’s no longer taking answers. Here’s what people said.' : 'The answers are private to its creator.'}
+              {wrap ? ` Curious what people would say about your year? ${wrap.total} questions, answered anonymously.` : ''}
             </p>
             <Link
-              href={CREATE_ASK_HREF}
+              href={wrap ? signupHref(wrap.path) : CREATE_ASK_HREF}
               prefetch={false}
-              className="mt-6 flex h-12 w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#F97316] text-sm font-medium text-white"
+              className={`mt-6 flex h-12 w-full items-center justify-center rounded-xl bg-gradient-to-r text-sm font-medium text-white ${wrap ? WRAP_BUTTON_GRADIENT : 'from-[#8B5CF6] to-[#F97316]'}`}
             >
-              Create your own curiosity ask
+              {wrap ? 'Do your own 2026 Wrap' : 'Create your own curiosity ask'}
             </Link>
-          </div>
+          </AskCard>
         ) : (
           <PromptDrop
             promptId={ask.id}
@@ -121,6 +143,7 @@ export default async function PromptPage({ params }: PromptPageProps) {
             isPublic={isPublic}
             windowLabel={windowLabel}
             viewCount={ask.view_count}
+            wrap={wrap}
           />
         )}
 
@@ -134,6 +157,7 @@ export default async function PromptPage({ params }: PromptPageProps) {
             correctOptionIndex={ask.correct_option_index}
             closed={closed}
             initialPage={firstPage}
+            festive={Boolean(wrap)}
           />
         )}
       </div>

@@ -2,12 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Check, Copy, Loader2, Plus, Share2, Shuffle, Star, Trash2 } from 'lucide-react'
+import { Check, Copy, Loader2, Plus, Share2, Shuffle, Star, Trash2, X } from 'lucide-react'
 import BackButton from '@/components/navigation/BackButton'
 import posthog from 'posthog-js'
 import { PROMPT_LIBRARY } from '@/lib/prompts/library'
 import { promptApi } from '@/lib/prompts/api-client'
-import { PROMPT_CATEGORIES, PROMPT_DURATIONS, type Prompt, type PromptCategory, type PromptDuration, type PromptResponseFormat } from '@/lib/prompts/types'
+import { PICKER_CATEGORIES, PROMPT_DURATIONS, type Prompt, type PromptCategory, type PromptDuration, type PromptResponseFormat } from '@/lib/prompts/types'
 import { useUserStore } from '@/store/userStore'
 import { useShareLink } from '@/lib/hooks/useShareLink'
 import { ShareDropdown } from '@/components/features/inbox/ShareDropdown'
@@ -15,7 +15,7 @@ import { buildPromptPath } from '@/lib/prompts/prompt-url'
 import PromptShareCard from './PromptShareCard'
 
 const categoryLabels: Record<PromptCategory, string> = {
-  work: 'Work', money: 'Money', love: 'Love', family: 'Family', campus: 'Campus', general: 'General', icebreakers: 'Icebreakers',
+  work: 'Work', money: 'Money', love: 'Love', family: 'Family', campus: 'Campus', general: 'General', icebreakers: 'Icebreakers', wrap2026: '2026 Wrap',
 }
 
 const durationLabels: Record<PromptDuration, string> = {
@@ -42,6 +42,14 @@ export default function PromptComposer() {
   const [error, setError] = useState<string | null>(null)
   const [createdPrompt, setCreatedPrompt] = useState<Prompt | null>(null)
   const shareButtonRef = useRef<HTMLButtonElement>(null)
+  const questionRef = useRef<HTMLTextAreaElement>(null)
+  const showEditHint = Boolean(libraryKey)
+
+  const clearQuestion = () => {
+    setQuestion('')
+    setLibraryKey(null)
+    questionRef.current?.focus()
+  }
 
   const promptUrl =
     createdPrompt && typeof window !== 'undefined'
@@ -236,9 +244,19 @@ export default function PromptComposer() {
           </section>
 
           <section>
-            <label className="mb-2 block text-sm font-medium">{responseFormat === 'choice' ? 'Question (e.g. "Which one is the lie?")' : 'Question'}</label>
-            <textarea value={question} onChange={(event) => { setQuestion(event.target.value.slice(0, 280)); setLibraryKey(null) }} rows={3} placeholder={responseFormat === 'choice' ? 'Which one is the lie?' : 'What do you want people to answer honestly?'} className="w-full resize-none rounded-xl border border-[#2A2A38] bg-white/[0.03] px-4 py-3 text-sm text-white placeholder:text-[#5C5C6E] focus:border-[#8B5CF6]/70 focus:outline-none" />
-            <div className="mt-1 text-right text-xs text-[#5C5C6E]">{question.length}/280</div>
+            <div className="mb-2 flex items-baseline justify-between gap-3">
+              <label htmlFor="ask-question" className="block text-sm font-medium">{responseFormat === 'choice' ? 'Question (e.g. "Which one is the lie?")' : 'Question'}</label>
+              {showEditHint && question.length > 0 && (
+                <button type="button" onClick={clearQuestion} className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[#C4B5FD] hover:text-white">
+                  <X className="h-3.5 w-3.5" /> Clear and write your own
+                </button>
+              )}
+            </div>
+            <textarea id="ask-question" ref={questionRef} value={question} onChange={(event) => { setQuestion(event.target.value.slice(0, 280)); setLibraryKey(null) }} rows={3} placeholder={responseFormat === 'choice' ? 'Which one is the lie?' : 'What do you want people to answer honestly?'} className="w-full resize-none rounded-xl border border-[#2A2A38] bg-white/[0.03] px-4 py-3 text-sm text-white placeholder:text-[#5C5C6E] focus:border-[#8B5CF6]/70 focus:outline-none" />
+            <div className="mt-1 flex items-start justify-between gap-3 text-xs">
+              <span className="text-[#8F8FA3]">{showEditHint ? 'This is just a suggestion. Edit it however you like, or clear it and type your own question.' : ''}</span>
+              <span className="shrink-0 text-[#5C5C6E]">{question.length}/280</span>
+            </div>
           </section>
 
           {responseFormat === 'choice' && (
@@ -283,7 +301,7 @@ export default function PromptComposer() {
 
           <section>
             <label className="mb-2 block text-sm font-medium">Category</label>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-7">{PROMPT_CATEGORIES.map((value) => <button key={value} type="button" onClick={() => setCategory(value)} className={`rounded-lg border px-2 py-2 text-xs capitalize transition-colors ${category === value ? 'border-[#8B5CF6]/70 bg-[#8B5CF6]/15 text-[#E9E1FF]' : 'border-[#2A2A38] text-[#8F8FA3] hover:border-[#8B5CF6]/35'}`}>{categoryLabels[value]}</button>)}</div>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-7">{PICKER_CATEGORIES.map((value) => <button key={value} type="button" onClick={() => setCategory(value)} className={`rounded-lg border px-2 py-2 text-xs capitalize transition-colors ${category === value ? 'border-[#8B5CF6]/70 bg-[#8B5CF6]/15 text-[#E9E1FF]' : 'border-[#2A2A38] text-[#8F8FA3] hover:border-[#8B5CF6]/35'}`}>{categoryLabels[value]}</button>)}</div>
           </section>
 
           <section>
