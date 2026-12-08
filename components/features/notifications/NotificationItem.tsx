@@ -4,6 +4,8 @@ import { Notification, getNotificationIcon, formatNotificationTime } from '@/lib
 import { useRouter } from 'next/navigation'
 import { buildThreadPath } from '@/lib/threads/thread-url'
 import { storyNotificationPath } from '@/lib/stories/story-url'
+import { notificationInternalPath } from '@/lib/notifications/internal-path'
+import { WRAP_BACKGROUND, WrapConfettiLayer } from '@/components/features/prompts/WrapFestive'
 
 interface NotificationItemProps {
   notification: Notification
@@ -37,9 +39,12 @@ export default function NotificationItem({
       undefined
     const groupId = typeof data.group_id === 'string' ? data.group_id : null
 
+    const internalPath = notificationInternalPath(data)
     const storyPath = storyNotificationPath(data)
 
-    if (storyPath) {
+    if (internalPath) {
+      router.push(internalPath)
+    } else if (storyPath) {
       router.push(storyPath)
     } else if (threadId) {
       router.push(buildThreadPath({ id: threadId, title: threadTitle }))
@@ -50,13 +55,19 @@ export default function NotificationItem({
     }
   }
 
+  const isWrap = notification.type === 'prompt_series_nudge'
+
   return (
     <div
-      className={`p-4 border-b border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors cursor-pointer ${
-        !notification.isRead ? 'bg-blue-50 dark:bg-blue-900/10' : ''
+      className={`p-4 border-b transition-colors cursor-pointer ${
+        isWrap
+          ? 'relative isolate overflow-hidden border-[#F5C451]/30'
+          : `border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 ${!notification.isRead ? 'bg-blue-50 dark:bg-blue-900/10' : ''}`
       }`}
+      style={isWrap ? { background: WRAP_BACKGROUND } : undefined}
       onClick={handleClick}
     >
+      {isWrap && <WrapConfettiLayer />}
       <div className="flex items-start gap-3">
         {/* Icon */}
         <div className="flex-shrink-0 text-2xl mt-0.5">
@@ -66,20 +77,20 @@ export default function NotificationItem({
         {/* Content */}
         <div className="flex-1 min-w-0">
           <div className="flex items-start justify-between gap-2">
-            <h4 className="text-sm font-semibold text-gray-900 dark:text-white">
+            <h4 className={`text-sm font-semibold ${isWrap ? 'text-white' : 'text-gray-900 dark:text-white'}`}>
               {notification.title}
             </h4>
             {!notification.isRead && (
-              <span className="flex-shrink-0 w-2 h-2 bg-blue-500 rounded-full mt-1.5" />
+              <span className={`flex-shrink-0 w-2 h-2 rounded-full mt-1.5 ${isWrap ? 'bg-[#F5C451]' : 'bg-blue-500'}`} />
             )}
           </div>
 
-          <p className="mt-1 text-sm text-gray-600 dark:text-gray-300 line-clamp-2">
+          <p className={`mt-1 text-sm line-clamp-2 ${isWrap ? 'text-[#E6E6EC]' : 'text-gray-600 dark:text-gray-300'}`}>
             {notification.message}
           </p>
 
           <div className="mt-2 flex items-center justify-between">
-            <span className="text-xs text-gray-500 dark:text-gray-400">
+            <span className={`text-xs ${isWrap ? 'text-[#C8C8D2]' : 'text-gray-500 dark:text-gray-400'}`}>
               {formatNotificationTime(notification.createdAt)}
             </span>
 

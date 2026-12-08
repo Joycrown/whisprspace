@@ -18,6 +18,7 @@ export type NotificationType =
   | 'poll_ending_soon'
   | 'thread_expiring_soon'
   | 'prompt_response'
+  | 'prompt_series_nudge'
   | 'story_episode'
   | 'story_reply'
   | 'story_moderation'
@@ -429,6 +430,8 @@ export const getNotificationIcon = (type: NotificationType): string => {
       return '\u{231B}'
     case 'prompt_response':
       return '\u{2728}'
+    case 'prompt_series_nudge':
+      return '\u{1F381}'
     case 'story_episode':
       return '\u{1F4D6}'
     case 'story_reply':

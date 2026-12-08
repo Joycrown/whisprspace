@@ -117,3 +117,46 @@ body {
     word-break: break-word;
   }
 }
+
+@keyframes wrap-flutter {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(var(--wrap-r, 0deg)); }
+  50% { transform: translate3d(var(--wrap-dx, 0px), var(--wrap-dy, -6px), 0) rotate(calc(var(--wrap-r, 0deg) + var(--wrap-spin, 18deg))); }
+}
+
+@keyframes wrap-twinkle {
+  0%, 100% { transform: rotate(var(--wrap-r, 45deg)) scale(1); opacity: 1; }
+  50% { transform: rotate(var(--wrap-r, 45deg)) scale(0.45); opacity: 0.35; }
+}
+
+@keyframes wrap-glow {
+  0%, 100% { transform: scale(1); opacity: 0.7; }
+  50% { transform: scale(1.12); opacity: 1; }
+}
+
+@keyframes wrap-ribbon {
+  from { background-position: 0% 0; }
+  to { background-position: 100% 0; }
+}
+
+@keyframes wrap-fall {
+  0% { top: -6%; opacity: 0; transform: translateX(0) rotate(var(--wrap-r, 0deg)); }
+  8% { opacity: 1; }
+  100% { top: 106%; opacity: 0.9; transform: translateX(var(--wrap-dx, 0px)) rotate(calc(var(--wrap-r, 0deg) + 540deg)); }
+}
+
+.wrap-ribbon-bar {
+  background-size: 50% 100%;
+  background-repeat: repeat-x;
+  animation: wrap-ribbon 3.5s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wrap-anim,
+  .wrap-ribbon-bar {
+    animation: none !important;
+  }
+
+  .wrap-fall-piece {
+    display: none;
+  }
+}

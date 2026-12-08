@@ -4,6 +4,7 @@ import { containsBlockedContent } from '@/lib/moderation/blocklist'
 import { getLibraryPrompt } from '@/lib/prompts/library'
 import { getPublicAskWindowHours } from '@/lib/prompts/config'
 import { hasThirdPartyPromptFraming } from '@/lib/prompts/safety'
+import { getPromptSeries, getSeriesStep, isSeriesLaunchOpen } from '@/lib/prompts/series'
 import { PROMPT_CATEGORIES, PROMPT_DURATIONS, PROMPT_RESPONSE_FORMATS, type PromptCategory, type PromptDuration, type PromptResponseFormat } from '@/lib/prompts/types'
 import { resolveUserFromRequest } from '@/lib/security/request-auth'
 import { sanitizeEnumValue, sanitizeSingleLineInput } from '@/lib/security/input-sanitization'
@@ -62,6 +63,8 @@ async function resolveRegisteredCreator(request: NextRequest) {
 
 const PROMPT_MODES = ['private', 'open'] as const
 
+const PROMPT_LIST_COLUMNS = 'id, creator_id, question, mode, category, library_key, response_count, expires_at, is_saved, export_count, response_format, options, series_key, series_step, keep_until, created_at'
+
 export async function GET(request: NextRequest) {
   try {
     const creator = await resolveRegisteredCreator(request)
@@ -69,7 +72,7 @@ export async function GET(request: NextRequest) {
 
     const { data, error } = await supabaseAdmin
       .from('prompts')
-      .select('id, creator_id, question, mode, category, library_key, response_count, expires_at, is_saved, export_count, response_format, options, created_at')
+      .select(PROMPT_LIST_COLUMNS)
       .eq('creator_id', creator.id)
       .is('deleted_at', null)
       .order('created_at', { ascending: false })
@@ -97,6 +100,15 @@ export async function POST(request: NextRequest) {
     }
 
     const raw = body as Record<string, unknown>
+    const series = raw.seriesKey === undefined ? null : getPromptSeries(typeof raw.seriesKey === 'string' ? raw.seriesKey : null)
+    const seriesStep = series ? getSeriesStep(series, Number(raw.seriesStep)) : null
+    if (raw.seriesKey !== undefined && (!series || !seriesStep)) {
+      return NextResponse.json({ error: 'That wrap question doesn’t exist.' }, { status: 400 })
+    }
+    if (series && !isSeriesLaunchOpen(series)) {
+      return NextResponse.json({ error: `${series.name} has ended.` }, { status: 410 })
+    }
+
     const libraryKey = typeof raw.libraryKey === 'string' ? raw.libraryKey : null
     const libraryPrompt = getLibraryPrompt(libraryKey)
     if (!libraryPrompt && (typeof raw.question !== 'string' || raw.question.trim().length > 280)) {
@@ -105,9 +117,11 @@ export async function POST(request: NextRequest) {
     const question = libraryPrompt
       ? libraryPrompt.question
       : sanitizeSingleLineInput(raw.question, { maxLength: 280 })
-    const category = libraryPrompt
-      ? libraryPrompt.category
-      : sanitizeEnumValue(raw.category, PROMPT_CATEGORIES, 'general') as PromptCategory
+    const category = series
+      ? series.category
+      : libraryPrompt
+        ? libraryPrompt.category
+        : sanitizeEnumValue(raw.category, PROMPT_CATEGORIES, 'general') as PromptCategory
     const duration = sanitizeEnumValue(raw.duration, PROMPT_DURATIONS, '48h') as PromptDuration
     const mode = sanitizeEnumValue(raw.mode, PROMPT_MODES, 'private') as (typeof PROMPT_MODES)[number]
 
@@ -199,9 +213,16 @@ export async function POST(request: NextRequest) {
         response_format: responseFormat,
         options,
         correct_option_index: correctOptionIndex,
+        series_key: series?.key ?? null,
+        series_step: seriesStep?.step ?? null,
+        keep_until: series ? new Date(series.keepUntil).toISOString() : null,
       })
-      .select('id, creator_id, question, mode, category, library_key, response_count, expires_at, is_saved, export_count, response_format, options, created_at')
+      .select(PROMPT_LIST_COLUMNS)
       .single()
+
+    if (error?.code === '23505' && series && seriesStep) {
+      return NextResponse.json({ error: `You’ve already posted Day ${seriesStep.step} of your wrap.` }, { status: 409 })
+    }
 
     if (error || !prompt) {
       console.error('[Prompts] Failed to create prompt:', error?.message)

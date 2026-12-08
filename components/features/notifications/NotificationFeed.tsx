@@ -3,10 +3,12 @@ import { useUserStore } from '@/store/userStore';
 import { useNotifications, NotificationCategory, NotificationType } from '@/lib/notifications';
 import { formatDistanceToNow } from 'date-fns';
 import Link from 'next/link';
-import { FaCheckCircle, FaHeart, FaUsers, FaBell, FaAt, FaReply, FaClock, FaTrash, FaEnvelopeOpenText, FaBookOpen, FaShieldAlt } from 'react-icons/fa';
+import { FaCheckCircle, FaHeart, FaUsers, FaBell, FaAt, FaReply, FaClock, FaTrash, FaEnvelopeOpenText, FaBookOpen, FaShieldAlt, FaGift } from 'react-icons/fa';
+import { WRAP_BACKGROUND, WrapConfettiLayer } from '@/components/features/prompts/WrapFestive';
 import AppLoadingState from '@/components/ui/AppLoadingState';
 import { buildThreadPath } from '@/lib/threads/thread-url';
 import { storyNotificationPath } from '@/lib/stories/story-url';
+import { notificationInternalPath } from '@/lib/notifications/internal-path';
 
 const NotificationFeed: React.FC = () => {
   const { session } = useUserStore();
@@ -68,6 +70,7 @@ const NotificationFeed: React.FC = () => {
     story_episode: <FaBookOpen className="text-orange-400" />,
     story_reply: <FaReply className="text-teal-400" />,
     story_moderation: <FaShieldAlt className="text-yellow-400" />,
+    prompt_series_nudge: <FaGift className="text-[#F5C451]" />,
   };
 
   const filterOptions: { value: NotificationCategory; label: string }[] = [
@@ -83,6 +86,8 @@ const NotificationFeed: React.FC = () => {
       (typeof data.conversation_id === 'string' && data.conversation_id) ||
       (typeof data.conversationId === 'string' && data.conversationId) ||
       null;
+    const internalPath = notificationInternalPath(data);
+    if (internalPath) return internalPath;
     const storyPath = storyNotificationPath(data);
     if (storyPath) return storyPath;
     if (typeof data.thread_id === 'string') {
@@ -171,12 +176,15 @@ const NotificationFeed: React.FC = () => {
           <div className="space-y-4">
             {visibleNotifications.map(notification => {
               const actionUrl = getActionUrl(notification);
+              const isWrap = notification.type === 'prompt_series_nudge';
               return (
               <div
                 key={notification.id}
-                className={`flex items-start gap-4 p-4 rounded-lg transition-colors 
-                           ${notification.isRead ? 'bg-gray-800 text-gray-400' : 'bg-gray-700 hover:bg-gray-600 text-white'}`}
+                className={`flex items-start gap-4 p-4 rounded-lg transition-colors
+                           ${isWrap ? `relative isolate overflow-hidden border border-[#F5C451]/35 ${notification.isRead ? 'text-gray-300' : 'text-white'}` : notification.isRead ? 'bg-gray-800 text-gray-400' : 'bg-gray-700 hover:bg-gray-600 text-white'}`}
+                style={isWrap ? { background: WRAP_BACKGROUND } : undefined}
               >
+                {isWrap && <WrapConfettiLayer />}
                 <div className="flex-shrink-0 text-2xl mt-1">
                   {notificationIcons[notification.type] || <FaBell className="text-gray-500" />}
                 </div>

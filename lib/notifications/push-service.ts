@@ -3,6 +3,7 @@ import { createClient as createSupabaseAdminClient } from '@supabase/supabase-js
 import { buildThreadPath } from '@/lib/threads/thread-url'
 import { storyNotificationPath } from '@/lib/stories/story-url'
 import { buildPromptPath } from '@/lib/prompts/prompt-url'
+import { notificationInternalPath } from './internal-path'
 
 type PushSubscriptionRow = {
   id: string
@@ -96,6 +97,9 @@ const buildNotificationUrl = (notification: NotificationDispatchRecord) => {
     (typeof data.prompt_id === 'string' && data.prompt_id) ||
     (typeof data.promptId === 'string' && data.promptId) ||
     null
+
+  const internalPath = notificationInternalPath(data)
+  if (internalPath) return internalPath
 
   const storyPath = storyNotificationPath(data)
   if (storyPath) return storyPath

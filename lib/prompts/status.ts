@@ -3,7 +3,7 @@ import type { Prompt } from './types'
 const PURGE_GRACE_DAYS = 3
 const HOUR_MS = 60 * 60 * 1000
 
-export function describePromptStatus(prompt: Pick<Prompt, 'expires_at' | 'is_saved' | 'mode'>): string {
+export function describePromptStatus(prompt: Pick<Prompt, 'expires_at' | 'is_saved' | 'mode' | 'keep_until'>): string {
   const visibility = prompt.mode === 'open' ? 'Public · ' : ''
   if (!prompt.expires_at) return `${visibility}Always open`
 
@@ -15,6 +15,7 @@ export function describePromptStatus(prompt: Pick<Prompt, 'expires_at' | 'is_sav
   }
 
   if (prompt.is_saved) return `${visibility}Closed · Saved`
+  if (prompt.keep_until && new Date(prompt.keep_until).getTime() > Date.now()) return `${visibility}Closed · Kept for your wrap`
 
   const untilPurge = expiresAt + PURGE_GRACE_DAYS * 24 * HOUR_MS - Date.now()
   if (untilPurge <= 0) return `${visibility}Closed`
