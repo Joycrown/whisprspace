@@ -10,6 +10,7 @@ import FirstTimeEducationModal from "@/components/features/onboarding/FirstTimeE
 import { UnseenSummaryModal } from "@/components/features/threads/UnseenSummaryModal"
 import { PostThreadNudge } from "@/components/features/inbox/PostThreadNudge"
 import SupportButton from "@/components/SupportButton"
+import WrapAnnouncementModal from "@/components/features/prompts/WrapAnnouncementModal"
 import { useUserStore } from "@/store/userStore"
 import { isStoriesPath, isStoryReaderPath } from "@/lib/stories/config"
 
@@ -40,6 +41,7 @@ export default function MainLayout({
         <Sidebar />
         <main className="flex-1 md:pl-20 pb-16 md:pb-0 overflow-x-hidden w-full min-w-0">{children}</main>
         <BottomNav />
+        <WrapAnnouncementModal />
       </div>
     )
   }
@@ -71,6 +73,7 @@ export default function MainLayout({
         <FirstTimeEducationModal />
         <NotificationEducationPrompt />
         <PWAInstallPrompt />
+        <WrapAnnouncementModal />
         {!hidesSupportFab && <SupportButton />}
       </main>
     )
@@ -95,6 +98,7 @@ export default function MainLayout({
       <PWAInstallPrompt />
       <UnseenSummaryModal />
       <PostThreadNudge />
+      <WrapAnnouncementModal />
       {!isStoryReaderPath(pathname) && <SupportButton />}
     </div>
   )

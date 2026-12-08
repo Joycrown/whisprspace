@@ -175,7 +175,7 @@ const FirstTimeEducationModal: React.FC = () => {
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 z-[1400] bg-black/80 backdrop-blur-md modal-safe-overlay flex items-center justify-center p-4">
+    <div data-app-overlay className="fixed inset-0 z-[1400] bg-black/80 backdrop-blur-md modal-safe-overlay flex items-center justify-center p-4">
       <div className="w-full max-w-4xl rounded-3xl border border-slate-700/50 bg-[#0A0F1C] text-white shadow-2xl modal-safe-panel flex flex-col md:flex-row overflow-hidden relative min-h-[500px]">
 
         {/* Close Button positioned absolutely */}
