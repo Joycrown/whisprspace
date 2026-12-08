@@ -14,6 +14,20 @@ export async function GET(
   const user = await resolveUserFromRequest(request)
   if (!user) return NextResponse.json({ error: 'Sign in to see your wrap.' }, { status: 401 })
 
+  if (request.nextUrl.searchParams.get('summary') === '1') {
+    const { count, error } = await supabaseAdmin
+      .from('prompts')
+      .select('id', { count: 'exact', head: true })
+      .eq('creator_id', user.id)
+      .eq('series_key', series.key)
+      .is('deleted_at', null)
+    if (error) {
+      console.error('[PromptSeries] Failed to count series:', error.message)
+      return NextResponse.json({ error: 'Unable to load your wrap.' }, { status: 500 })
+    }
+    return NextResponse.json({ posted: count ?? 0 }, { headers: { 'Cache-Control': 'private, no-store' } })
+  }
+
   const { data: prompts, error } = await supabaseAdmin
     .from('prompts')
     .select('id, question, mode, response_count, expires_at, response_format, options, correct_option_index, series_step, created_at')

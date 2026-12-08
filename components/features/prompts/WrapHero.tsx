@@ -8,9 +8,10 @@ interface WrapHeroProps {
   total: number
   current?: number | null
   done?: number[]
+  note?: string
 }
 
-export default function WrapHero({ eyebrow, title, subtitle, badge, total, current = null, done = [] }: WrapHeroProps) {
+export default function WrapHero({ eyebrow, title, subtitle, badge, total, current = null, done = [], note }: WrapHeroProps) {
   return (
     <div className="relative mb-8 overflow-hidden rounded-2xl border border-[#F5C451]/25 p-5 md:p-7" style={{ background: WRAP_BACKGROUND }}>
       <div aria-hidden className="pointer-events-none">
@@ -42,6 +43,7 @@ export default function WrapHero({ eyebrow, title, subtitle, badge, total, curre
             )
           })}
         </div>
+        {note && <p className="mt-3 text-xs text-[#C8C8D2]">{note}</p>}
       </div>
     </div>
   )
