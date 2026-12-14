@@ -147,8 +147,11 @@ export function WrapConfettiBurst({ pieces = 34 }: { pieces?: number }) {
 
 export const WRAP_BUTTON_GRADIENT = 'from-[#8B5CF6] via-[#F97316] to-[#E0A82E]'
 
+export const WRAP_CARD = 'rounded-2xl border border-[#F5C451]/15 bg-[#14111D]'
+
 interface WrapPanelProps {
   festive?: boolean
+  confetti?: boolean
   className?: string
   children: ReactNode
   scale?: number
@@ -156,9 +159,12 @@ interface WrapPanelProps {
   density?: WrapConfettiDensity
 }
 
-export function WrapPanel({ festive = true, className = '', children, scale = 0.45, watermark = false, density = 'light' }: WrapPanelProps) {
+export function WrapPanel({ festive = true, confetti = false, className = '', children, scale = 0.45, watermark = false, density = 'light' }: WrapPanelProps) {
   if (!festive) {
     return <div className={`rounded-2xl border border-[#23232E] bg-[#12121A] ${className}`}>{children}</div>
+  }
+  if (!confetti) {
+    return <div className={`${WRAP_CARD} ${className}`}>{children}</div>
   }
   return (
     <div className={`relative overflow-hidden rounded-2xl border border-[#F5C451]/25 ${className}`} style={{ background: WRAP_BACKGROUND }}>
@@ -176,20 +182,9 @@ export function WrapSection({ festive, className = '', festiveClassName = 'p-5',
   return <WrapPanel className={`${className} ${festiveClassName}`}>{children}</WrapPanel>
 }
 
-export function WrapConfettiLayer({ scale = 0.35 }: { scale?: number }) {
-  return (
-    <>
-      <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
-        <WrapFestiveBackdrop scale={scale} watermark={false} density="light" animated />
-      </div>
-      <WrapRibbon className="h-0.5" />
-    </>
-  )
-}
-
 export function AskCard({ festive, className = '', children }: { festive: boolean; className?: string; children: ReactNode }) {
   return (
-    <WrapPanel festive={festive} className={`mx-auto w-full max-w-lg ${className}`} scale={0.55} watermark density="full">
+    <WrapPanel festive={festive} confetti className={`mx-auto w-full max-w-lg ${className}`} scale={0.55} watermark density="full">
       {children}
     </WrapPanel>
   )

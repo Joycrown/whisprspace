@@ -12,7 +12,7 @@ import { useShareLink } from '@/lib/hooks/useShareLink'
 import { useUserStore } from '@/store/userStore'
 import { ShareDropdown } from '@/components/features/inbox/ShareDropdown'
 import PromptShareCard from './PromptShareCard'
-import { WRAP_BACKGROUND, WRAP_BUTTON_GRADIENT, WRAP_GOLD, WrapConfettiBurst, WrapFestiveBackdrop, WrapRibbon } from './WrapFestive'
+import { WRAP_BUTTON_GRADIENT, WRAP_GOLD, WrapConfettiBurst } from './WrapFestive'
 
 const durationLabels: Record<PromptDuration, string> = { '24h': '24 hours', '48h': '48 hours', '7d': '7 days' }
 const MIN_OPTIONS = 2
@@ -168,11 +168,7 @@ export default function WrapDayComposer({ series, step, total, isLast, draft, on
   const settingsSummary =`${mode === 'private' ? 'Only you see the answers' : 'Public answers'} · ${mode === 'open' ? 'Open while people answer' : `Open ${durationLabels[duration]}`}`
 
   return (
-    <div ref={rootRef} className="relative scroll-mt-4 overflow-hidden rounded-2xl border border-[#F5C451]/40 p-5 md:p-6" style={{ background: WRAP_BACKGROUND }}>
-      <div aria-hidden className="pointer-events-none">
-        <WrapFestiveBackdrop scale={0.5} animated watermark={false} />
-      </div>
-      <WrapRibbon />
+    <div ref={rootRef} className="relative scroll-mt-4 overflow-hidden rounded-2xl border border-[#F5C451]/40 bg-[#1A1524] p-5 md:p-6">
       {created && <WrapConfettiBurst />}
 
       <div className="relative">

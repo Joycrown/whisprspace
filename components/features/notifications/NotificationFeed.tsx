@@ -4,7 +4,7 @@ import { useNotifications, NotificationCategory, NotificationType } from '@/lib/
 import { formatDistanceToNow } from 'date-fns';
 import Link from 'next/link';
 import { FaCheckCircle, FaHeart, FaUsers, FaBell, FaAt, FaReply, FaClock, FaTrash, FaEnvelopeOpenText, FaBookOpen, FaShieldAlt, FaGift } from 'react-icons/fa';
-import { WRAP_BACKGROUND, WrapConfettiLayer } from '@/components/features/prompts/WrapFestive';
+import { WRAP_BACKGROUND } from '@/components/features/prompts/WrapFestive';
 import AppLoadingState from '@/components/ui/AppLoadingState';
 import { buildThreadPath } from '@/lib/threads/thread-url';
 import { storyNotificationPath } from '@/lib/stories/story-url';
@@ -184,7 +184,6 @@ const NotificationFeed: React.FC = () => {
                            ${isWrap ? `relative isolate overflow-hidden border border-[#F5C451]/35 ${notification.isRead ? 'text-gray-300' : 'text-white'}` : notification.isRead ? 'bg-gray-800 text-gray-400' : 'bg-gray-700 hover:bg-gray-600 text-white'}`}
                 style={isWrap ? { background: WRAP_BACKGROUND } : undefined}
               >
-                {isWrap && <WrapConfettiLayer />}
                 <div className="flex-shrink-0 text-2xl mt-1">
                   {notificationIcons[notification.type] || <FaBell className="text-gray-500" />}
                 </div>
