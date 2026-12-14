@@ -11,7 +11,7 @@ import { describeWindow, getPublicAskWindowHours } from '@/lib/prompts/config'
 import { getPublicAsk, getPublicAskResponses, isAskClosed } from '@/lib/prompts/public'
 import type { PublicAsk, PublicAskResponsesPage } from '@/lib/prompts/public-types'
 import { buildPromptPath, extractPromptIdFromRef, isCanonicalPromptRef } from '@/lib/prompts/prompt-url'
-import { getPromptSeries } from '@/lib/prompts/series'
+import { getPromptSeries, resolveSeriesTotal } from '@/lib/prompts/series'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,7 +38,7 @@ const isIndexableAsk = (ask: PublicAsk) => ask.is_official && !isAskClosed(ask)
 const wrapInfo = (ask: PublicAsk): WrapAskInfo | null => {
   const series = getPromptSeries(ask.series_key)
   if (!series || !ask.series_step) return null
-  return { key: series.key, name: series.name, step: ask.series_step, total: series.steps.length, path: series.path }
+  return { key: series.key, name: series.name, step: ask.series_step, total: resolveSeriesTotal(series, ask.series_total), path: series.path }
 }
 
 const signupHref = (path: string) => `/auth?force=1&view=signup&reason=prompt&redirect=${encodeURIComponent(path)}`

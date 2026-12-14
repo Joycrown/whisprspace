@@ -11,7 +11,7 @@ import CarouselExport from '@/components/features/prompts/CarouselExport'
 import WrapAnswerExport from '@/components/features/prompts/WrapAnswerExport'
 import { WRAP_GOLD, WRAP_PAGE_BACKGROUND, WrapPanel } from '@/components/features/prompts/WrapFestive'
 import { buildPromptPath } from '@/lib/prompts/prompt-url'
-import { getPromptSeries } from '@/lib/prompts/series'
+import { getPromptSeries, resolveSeriesTotal } from '@/lib/prompts/series'
 
 export default function PromptExportPage() {
   const params = useParams<{ id: string }>()
@@ -31,9 +31,9 @@ export default function PromptExportPage() {
         <div className="mx-auto max-w-2xl">
           <BackButton fallbackHref={`/curiosity-ask/${prompt.id}/manage`} className="mb-6 inline-flex items-center gap-1 text-sm text-[#8F8FA3] hover:text-white" iconClassName="h-4 w-4" />
           <WrapPanel className="p-5 md:p-7" scale={0.55} watermark density="full">
-            <p className="text-xs font-semibold uppercase tracking-[0.17em]" style={{ color: WRAP_GOLD }}>{series.name} · Day {prompt.series_step} of {series.steps.length}</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.17em]" style={{ color: WRAP_GOLD }}>{series.name} · Day {prompt.series_step} of {resolveSeriesTotal(series, prompt.series_total)}</p>
             <h1 className="mt-2 text-2xl font-medium leading-snug">{prompt.question}</h1>
-            <p className="mt-2 text-sm text-[#C8C8D2]">Pick an answer, add your comment, and share it as an image.</p>
+            <p className="mt-2 text-sm text-[#C8C8D2]">Turn an answer into an image for your status in three steps.</p>
           </WrapPanel>
           <div className="mt-6">
             <WrapAnswerExport prompt={prompt} series={series} initialResponseId={searchParams.get('response')} />

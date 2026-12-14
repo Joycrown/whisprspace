@@ -19,26 +19,46 @@ const MIN_OPTIONS = 2
 const MAX_OPTIONS = 5
 const SWAP_PAGE_SIZE = 5
 
+export interface WrapDayDraft {
+  question: string
+  libraryKey: string | null
+  responseFormat: PromptResponseFormat
+  options: string[]
+  correctOptionIndex: number
+}
+
 interface WrapDayComposerProps {
   series: PromptSeries
   step: number
+  total: number
   isLast: boolean
+  draft?: WrapDayDraft | null
+  onSaveDraft: (draft: WrapDayDraft | null) => void
   onPublished: () => void
   onClose: () => void
 }
 
-export default function WrapDayComposer({ series, step, isLast, onPublished, onClose }: WrapDayComposerProps) {
+export default function WrapDayComposer({ series, step, total, isLast, draft, onSaveDraft, onPublished, onClose }: WrapDayComposerProps) {
   const isPremium = Boolean(useUserStore((state) => state.session.user?.isPremium))
   const stepInfo = getSeriesStep(series, step)
   const suggested = getSeriesStepPrompt(series, step)
-  const [question, setQuestion] = useState(suggested?.question ?? '')
-  const [libraryKey, setLibraryKey] = useState<string | null>(suggested?.key ?? null)
-  const [responseFormat, setResponseFormat] = useState<PromptResponseFormat>(suggested?.responseFormat ?? 'text')
-  const [options, setOptions] = useState<string[]>(suggested?.options ? [...suggested.options] : ['', ''])
-  const [correctOptionIndex, setCorrectOptionIndex] = useState(suggested?.correctOptionIndex ?? 0)
+  const initial: WrapDayDraft | null = draft ?? (suggested
+    ? {
+        question: suggested.question,
+        libraryKey: suggested.key,
+        responseFormat: suggested.responseFormat === 'choice' ? 'choice' : 'text',
+        options: suggested.options ? [...suggested.options] : ['', ''],
+        correctOptionIndex: suggested.correctOptionIndex ?? 0,
+      }
+    : null)
+  const [question, setQuestion] = useState(initial?.question ?? '')
+  const [libraryKey, setLibraryKey] = useState<string | null>(initial?.libraryKey ?? null)
+  const [responseFormat, setResponseFormat] = useState<PromptResponseFormat>(initial?.responseFormat ?? 'text')
+  const [options, setOptions] = useState<string[]>(initial?.options.length ? [...initial.options] : ['', ''])
+  const [correctOptionIndex, setCorrectOptionIndex] = useState(initial?.correctOptionIndex ?? 0)
   const [mode, setMode] = useState<'private' | 'open'>('private')
   const [duration, setDuration] = useState<PromptDuration>('48h')
-  const [showSwap, setShowSwap] = useState(false)
+  const [showSwap, setShowSwap] = useState(!initial)
   const [swapPage, setSwapPage] = useState(0)
   const [showSettings, setShowSettings] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -123,9 +143,11 @@ export default function WrapDayComposer({ series, step, isLast, onPublished, onC
           correctOptionIndex: isChoice ? correctOptionIndex : undefined,
           seriesKey: series.key,
           seriesStep: step,
+          seriesTotal: total,
         }),
       })
       setCreated(prompt)
+      onSaveDraft(null)
       onPublished()
       try { posthog.capture('prompt_created', { category: prompt.category, duration, mode: prompt.mode, library_key: prompt.library_key, response_format: prompt.response_format, series_key: series.key, series_step: step }) } catch {}
     } catch (cause) {
@@ -135,7 +157,15 @@ export default function WrapDayComposer({ series, step, isLast, onPublished, onC
     }
   }
 
-  const settingsSummary = `${mode === 'private' ? 'Only you see the answers' : 'Public answers'} · ${mode === 'open' ? 'Open while people answer' : `Open ${durationLabels[duration]}`}`
+  const saveForLater = () => {
+    const trimmed = question.trim()
+    onSaveDraft(trimmed ? { question: trimmed, libraryKey, responseFormat, options, correctOptionIndex } : null)
+    onClose()
+  }
+
+  const showTitle = Boolean(stepInfo?.libraryKey) && libraryKey === stepInfo?.libraryKey
+
+  const settingsSummary =`${mode === 'private' ? 'Only you see the answers' : 'Public answers'} · ${mode === 'open' ? 'Open while people answer' : `Open ${durationLabels[duration]}`}`
 
   return (
     <div ref={rootRef} className="relative scroll-mt-4 overflow-hidden rounded-2xl border border-[#F5C451]/40 p-5 md:p-6" style={{ background: WRAP_BACKGROUND }}>
@@ -148,7 +178,7 @@ export default function WrapDayComposer({ series, step, isLast, onPublished, onC
       <div className="relative">
         <div className="flex items-start justify-between gap-3">
           <p className="text-xs font-semibold uppercase tracking-[0.18em]" style={{ color: WRAP_GOLD }}>
-            Day {step} of {series.steps.length}{stepInfo ? ` · ${stepInfo.title}` : ''}
+            Day {step} of {total}{showTitle && stepInfo ? ` · ${stepInfo.title}` : ''}
           </p>
           {!created && (
             <button type="button" onClick={onClose} aria-label="Close" className="-mr-1 -mt-1 rounded-full p-1 text-[#8F8FA3] hover:bg-white/5 hover:text-white">
@@ -162,7 +192,7 @@ export default function WrapDayComposer({ series, step, isLast, onPublished, onC
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-[#5DCAA5]/30 bg-[#5DCAA5]/10"><Check className="h-7 w-7 text-[#5DCAA5]" /></div>
             <p className="text-xl font-semibold text-white">Day {step} is live!</p>
             <p className="mx-auto mt-1 max-w-sm text-sm text-[#C8C8D2]">
-              {isLast ? `That's all ${series.steps.length} days. Post it on your status, then build your wrap once the answers come in.` : 'Post it on your status now so people can answer. We’ll remind you when it’s time for the next day.'}
+              {isLast ? `That's all ${total} days. Post it on your status, then build your wrap once the answers come in.` : 'Post it on your status now so people can answer. We’ll remind you when it’s time for the next day.'}
             </p>
             <p className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3 text-left text-sm text-[#E9E1FF]">{created.question}</p>
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -192,7 +222,7 @@ export default function WrapDayComposer({ series, step, isLast, onPublished, onC
               className="mt-3 w-full resize-none rounded-xl border border-transparent bg-black/20 px-3 py-3 text-lg font-semibold leading-snug text-white placeholder:text-[#5C5C6E] hover:border-white/10 focus:border-[#F5C451]/50 focus:outline-none md:text-xl"
             />
             <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-[#8F8FA3]">{libraryKey ? 'Suggested question. Tap it to edit.' : 'Your question.'} {question.length}/280</span>
+              <span className="text-[#8F8FA3]">{libraryKey ? 'Suggested question. Tap it to edit.' : question ? 'Your question.' : 'Pick a question below or write your own.'} {question.length}/280</span>
               <span className="flex items-center gap-3">
                 <button type="button" onClick={() => setShowSwap((value) => !value)} className="inline-flex items-center gap-1 font-medium hover:text-white" style={{ color: WRAP_GOLD }}>
                   <Shuffle className="h-3.5 w-3.5" /> Swap question
@@ -213,7 +243,7 @@ export default function WrapDayComposer({ series, step, isLast, onPublished, onC
                     className={`w-full rounded-lg border p-2.5 text-left text-sm transition-colors ${libraryKey === item.key ? 'border-[#F5C451]/60 bg-[#F5C451]/10 text-white' : 'border-white/10 text-[#C8C8D2] hover:border-[#F5C451]/35'}`}
                   >
                     {item.question}
-                    {item.key === suggested?.key && <span className="ml-2 rounded-full bg-[#F5C451]/15 px-2 py-0.5 text-[10px] font-medium" style={{ color: WRAP_GOLD }}>Today’s pick</span>}
+                    {item.key === suggested?.key && <span className="ml-2 rounded-full bg-[#F5C451]/15 px-2 py-0.5 text-[10px] font-medium" style={{ color: WRAP_GOLD }}>Suggested</span>}
                     {item.responseFormat === 'choice' && <span className="ml-2 rounded-full bg-[#8B5CF6]/15 px-2 py-0.5 text-[10px] font-medium text-[#C4B5FD]">Guessing game</span>}
                   </button>
                 ))}
@@ -304,6 +334,9 @@ export default function WrapDayComposer({ series, step, isLast, onPublished, onC
               {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
               {isSubmitting ? 'Publishing…' : `Publish Day ${step}`}
             </button>
+            <button type="button" onClick={saveForLater} disabled={isSubmitting} className="mt-2 h-10 w-full text-sm text-[#C8C8D2] hover:text-white disabled:opacity-40">
+              {question.trim() ? 'Save for later' : draft ? 'Clear my plan' : 'Not now'}
+            </button>
           </>
         )}
       </div>
@@ -328,7 +361,7 @@ export default function WrapDayComposer({ series, step, isLast, onPublished, onC
 
       {created && (
         <div className="pointer-events-none fixed -left-[2000px] top-0">
-          <PromptShareCard ref={share.shareCardRef} question={created.question} expiresAt={created.expires_at} promptUrl={promptUrl} series={{ name: series.name, step, total: series.steps.length }} />
+          <PromptShareCard ref={share.shareCardRef} question={created.question} expiresAt={created.expires_at} promptUrl={promptUrl} series={{ name: series.name, step, total }} />
         </div>
       )}
     </div>

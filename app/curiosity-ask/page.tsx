@@ -8,7 +8,7 @@ import { useUserStore } from '@/store/userStore'
 import { promptApi } from '@/lib/prompts/api-client'
 import type { Prompt } from '@/lib/prompts/types'
 import { describePromptStatus as getStatus } from '@/lib/prompts/status'
-import { WRAP_2026, isSeriesAvailable, isSeriesLaunchOpen } from '@/lib/prompts/series'
+import { WRAP_2026, getSeriesPlan, getSeriesTotal, isSeriesAvailable, isSeriesLaunchOpen } from '@/lib/prompts/series'
 import { WRAP_BACKGROUND, WRAP_BUTTON_GRADIENT, WRAP_GOLD, WrapConfettiLayer, WrapPanel } from '@/components/features/prompts/WrapFestive'
 
 export default function CuriosityAskPage() {
@@ -44,10 +44,11 @@ export default function CuriosityAskPage() {
   }
 
   const visible = prompts
-  const wrapSteps = prompts.filter((prompt) => prompt.series_key === WRAP_2026.key).map((prompt) => prompt.series_step)
+  const wrapPrompts = prompts.filter((prompt) => prompt.series_key === WRAP_2026.key)
+  const wrapSteps = wrapPrompts.map((prompt) => prompt.series_step)
   const wrapPosted = wrapSteps.length
-  const wrapTotal = WRAP_2026.steps.length
-  const wrapNext = WRAP_2026.steps.find((step) => !wrapSteps.includes(step.step)) ?? null
+  const wrapTotal = getSeriesTotal(WRAP_2026, wrapPrompts)
+  const wrapNext = getSeriesPlan(WRAP_2026, wrapTotal).find((step) => !wrapSteps.includes(step.step)) ?? null
   const showWrap = !loading && isSeriesAvailable(WRAP_2026) && (wrapPosted > 0 || isSeriesLaunchOpen(WRAP_2026))
   const wrapAction = wrapPosted === 0 ? 'Start my wrap' : wrapNext && isSeriesLaunchOpen(WRAP_2026) ? `Post Day ${wrapNext.step}` : 'Build my wrap'
 
@@ -82,7 +83,7 @@ export default function CuriosityAskPage() {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-white">{WRAP_2026.name}</p>
                   <p className="mt-0.5 text-xs text-[#C8C8D2]">
-                    {wrapPosted === 0 ? `${wrapTotal} questions, one a day. Get your year, according to your people.` : `${wrapPosted} of ${wrapTotal} posted`}
+                    {wrapPosted === 0 ? 'One question a day, for as many days as you like. Get your year, according to your people.' : `${wrapPosted} of ${wrapTotal} posted`}
                   </p>
                 </div>
                 <span className={`shrink-0 rounded-lg bg-gradient-to-r px-3 py-2 text-xs font-semibold text-white ${WRAP_BUTTON_GRADIENT}`}>{wrapAction}</span>

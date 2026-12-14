@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { BarChart3, Download, Loader2, Share2, Star } from 'lucide-react'
 import type { AspectRatio } from '@/lib/prompts/carousel-layout'
 import type { PromptDetail, PromptResponse } from '@/lib/prompts/types'
-import type { PromptSeries } from '@/lib/prompts/series'
+import { resolveSeriesTotal, type PromptSeries } from '@/lib/prompts/series'
 import { buildIcebreakerResults } from '@/lib/prompts/icebreaker-results'
 import { track } from '@/lib/analytics/track'
 import WrapSlide, { WRAP_SLIDE_DIMENSIONS, type WrapDayBody } from './WrapSlide'
@@ -38,6 +38,7 @@ interface WrapAnswerExportProps {
 
 export default function WrapAnswerExport({ prompt, series, initialResponseId }: WrapAnswerExportProps) {
   const step = prompt.series_step ?? 1
+  const total = resolveSeriesTotal(series, prompt.series_total)
   const isChoice = prompt.response_format === 'choice' && Array.isArray(prompt.options) && prompt.options.length >= 2
   const answers = useMemo(
     () => prompt.responses
@@ -166,7 +167,7 @@ export default function WrapAnswerExport({ prompt, series, initialResponseId }: 
     <div className="space-y-5">
       <WrapPanel className="p-5">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-medium">Pick what to share</h2>
+          <h2 className="text-base font-medium"><span style={{ color: WRAP_GOLD }}>1.</span> Pick an answer</h2>
           <span className="text-xs text-[#C8C8D2]">{answers.length} {answers.length === 1 ? 'answer' : 'answers'}</span>
         </div>
         <div className="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1">
@@ -208,14 +209,15 @@ export default function WrapAnswerExport({ prompt, series, initialResponseId }: 
       </WrapPanel>
 
       {body && (
-        <WrapPanel className="space-y-4 p-5">
+        <WrapPanel className="p-5">
+          <div className="space-y-5">
           <div className="flex justify-center">
             <div className="overflow-hidden rounded-xl border border-[#F5C451]/25" style={{ width: width * scale, height: height * scale }}>
               <div style={{ width, height, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
                 <WrapSlide
                   ref={cardRef}
                   ratio={ratio}
-                  slide={{ kind: 'day', seriesName: series.name, step, total: series.steps.length, question: prompt.question, body, comment: trimmedComment }}
+                  slide={{ kind: 'day', seriesName: series.name, step, total, question: prompt.question, body, comment: trimmedComment }}
                 />
               </div>
             </div>
@@ -236,20 +238,26 @@ export default function WrapAnswerExport({ prompt, series, initialResponseId }: 
             ))}
           </div>
 
-          <div>
+          <div className="border-t border-white/10 pt-5">
+            <label htmlFor="wrap-answer-comment" className="mb-2 block text-base font-medium text-[#F2F2F6]">
+              <span style={{ color: WRAP_GOLD }}>2.</span> Add your comment <span className="text-sm font-normal text-[#8F8FA3]">(optional)</span>
+            </label>
             <textarea
+              id="wrap-answer-comment"
               value={comment}
               onChange={(event) => {
                 const value = event.target.value.slice(0, COMMENT_MAX)
                 if (selected) setComments((current) => ({ ...current, [selected]: value }))
               }}
               rows={2}
-              placeholder="Add your comment (optional)"
+              placeholder="Say something about this answer…"
               className="w-full resize-none rounded-xl border border-white/10 bg-black/25 px-3 py-2.5 text-sm text-[#F2F2F6] placeholder:text-[#5C5C6E] focus:border-[#F5C451]/60 focus:outline-none"
             />
-            <p className="mt-1 text-right text-[11px] text-[#8F8FA3]">{comment.length}/{COMMENT_MAX}</p>
+            <p className="mt-1.5 text-right text-[11px] text-[#8F8FA3]">{comment.length}/{COMMENT_MAX}</p>
           </div>
 
+          <div className="border-t border-white/10 pt-5">
+          <p className="mb-3 text-base font-medium text-[#F2F2F6]"><span style={{ color: WRAP_GOLD }}>3.</span> {canShareFiles ? 'Share or save the image' : 'Save the image'}</p>
           <div className={`grid gap-2 ${canShareFiles ? 'grid-cols-2' : 'grid-cols-1'}`}>
             {canShareFiles && (
               <button
@@ -259,7 +267,7 @@ export default function WrapAnswerExport({ prompt, series, initialResponseId }: 
                 className={`flex h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r text-sm font-medium text-white disabled:opacity-50 ${WRAP_BUTTON_GRADIENT}`}
               >
                 {busy === 'share' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
-                Share
+                Share image
               </button>
             )}
             <button
@@ -269,16 +277,20 @@ export default function WrapAnswerExport({ prompt, series, initialResponseId }: 
               className={`flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-medium disabled:opacity-50 ${canShareFiles ? 'border border-white/15 text-[#E6E6EC] hover:bg-white/[0.06]' : `bg-gradient-to-r text-white ${WRAP_BUTTON_GRADIENT}`}`}
             >
               {busy === 'download' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-              Download
+              Save image
             </button>
           </div>
-          {error && <p className="text-center text-xs text-red-300">{error}</p>}
-          <p className="text-center text-[11px] text-[#8F8FA3]">The image never shows who answered.</p>
+          {error && <p className="mt-3 text-center text-xs text-red-300">{error}</p>}
+          <p className="mt-3 text-center text-[11px] text-[#8F8FA3]">
+            {canShareFiles ? 'Share image opens your apps, like WhatsApp status. ' : ''}The image never shows who answered.
+          </p>
+          </div>
+          </div>
         </WrapPanel>
       )}
 
       <p className="text-center text-xs text-[#8F8FA3]">
-        Want all {series.steps.length} days in one carousel?{' '}
+        Want all {total} days in one carousel?{' '}
         <Link href={series.path} className="font-medium hover:text-white" style={{ color: WRAP_GOLD }}>Build your wrap</Link>
       </p>
     </div>

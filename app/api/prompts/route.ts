@@ -4,7 +4,7 @@ import { containsBlockedContent } from '@/lib/moderation/blocklist'
 import { getLibraryPrompt } from '@/lib/prompts/library'
 import { getPublicAskWindowHours } from '@/lib/prompts/config'
 import { hasThirdPartyPromptFraming } from '@/lib/prompts/safety'
-import { getPromptSeries, getSeriesStep, isSeriesLaunchOpen } from '@/lib/prompts/series'
+import { getPromptSeries, getSeriesStep, isSeriesLaunchOpen, resolveSeriesTotal } from '@/lib/prompts/series'
 import { PROMPT_CATEGORIES, PROMPT_DURATIONS, PROMPT_RESPONSE_FORMATS, type PromptCategory, type PromptDuration, type PromptResponseFormat } from '@/lib/prompts/types'
 import { resolveUserFromRequest } from '@/lib/security/request-auth'
 import { sanitizeEnumValue, sanitizeSingleLineInput } from '@/lib/security/input-sanitization'
@@ -63,7 +63,7 @@ async function resolveRegisteredCreator(request: NextRequest) {
 
 const PROMPT_MODES = ['private', 'open'] as const
 
-const PROMPT_LIST_COLUMNS = 'id, creator_id, question, mode, category, library_key, response_count, expires_at, is_saved, export_count, response_format, options, series_key, series_step, keep_until, created_at'
+const PROMPT_LIST_COLUMNS = 'id, creator_id, question, mode, category, library_key, response_count, expires_at, is_saved, export_count, response_format, options, series_key, series_step, series_total, keep_until, created_at'
 
 export async function GET(request: NextRequest) {
   try {
@@ -107,6 +107,24 @@ export async function POST(request: NextRequest) {
     }
     if (series && !isSeriesLaunchOpen(series)) {
       return NextResponse.json({ error: `${series.name} has ended.` }, { status: 410 })
+    }
+
+    let seriesTotal: number | null = null
+    if (series && seriesStep) {
+      const { data: existing } = await supabaseAdmin
+        .from('prompts')
+        .select('series_total')
+        .eq('creator_id', creator.id)
+        .eq('series_key', series.key)
+        .is('deleted_at', null)
+        .not('series_total', 'is', null)
+        .limit(1)
+        .maybeSingle()
+      const total: number = Number(existing?.series_total) || resolveSeriesTotal(series, raw.seriesTotal)
+      if (seriesStep.step > total) {
+        return NextResponse.json({ error: `Your wrap is ${total} days long. Make it longer to add Day ${seriesStep.step}.` }, { status: 400 })
+      }
+      seriesTotal = total
     }
 
     const libraryKey = typeof raw.libraryKey === 'string' ? raw.libraryKey : null
@@ -215,6 +233,7 @@ export async function POST(request: NextRequest) {
         correct_option_index: correctOptionIndex,
         series_key: series?.key ?? null,
         series_step: seriesStep?.step ?? null,
+        series_total: seriesTotal,
         keep_until: series ? new Date(series.keepUntil).toISOString() : null,
       })
       .select(PROMPT_LIST_COLUMNS)

@@ -38,6 +38,7 @@ export interface Prompt {
   options: string[] | null
   series_key?: string | null
   series_step?: number | null
+  series_total?: number | null
   keep_until?: string | null
   created_at: string
 }

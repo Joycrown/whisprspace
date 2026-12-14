@@ -21,6 +21,7 @@ export interface PublicAsk {
   tally: number[] | null
   series_key?: string | null
   series_step?: number | null
+  series_total?: number | null
 }
 
 export interface PublicAskResponse {
