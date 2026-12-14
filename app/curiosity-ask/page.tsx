@@ -9,7 +9,7 @@ import { promptApi } from '@/lib/prompts/api-client'
 import type { Prompt } from '@/lib/prompts/types'
 import { describePromptStatus as getStatus } from '@/lib/prompts/status'
 import { WRAP_2026, getSeriesPlan, getSeriesTotal, isSeriesAvailable, isSeriesLaunchOpen } from '@/lib/prompts/series'
-import { WRAP_BACKGROUND, WRAP_BUTTON_GRADIENT, WRAP_GOLD, WrapConfettiLayer, WrapPanel } from '@/components/features/prompts/WrapFestive'
+import { WRAP_BACKGROUND, WRAP_BUTTON_GRADIENT, WRAP_GOLD, WrapPanel } from '@/components/features/prompts/WrapFestive'
 
 export default function CuriosityAskPage() {
   const router = useRouter()
@@ -77,7 +77,7 @@ export default function CuriosityAskPage() {
             href={wrapNext && isSeriesLaunchOpen(WRAP_2026) ? `${WRAP_2026.path}?post=${wrapNext.step}` : WRAP_2026.path}
             className="group mb-6 block transition-transform hover:-translate-y-0.5"
           >
-            <WrapPanel className="p-4 md:p-5" scale={0.5} watermark density="full">
+            <WrapPanel confetti className="p-4 md:p-5" scale={0.5} watermark density="full">
               <div className="flex items-center gap-4">
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#F5C451]/40 bg-[#F5C451]/15"><Gift className="h-5 w-5" style={{ color: WRAP_GOLD }} /></span>
                 <div className="min-w-0 flex-1">
@@ -111,7 +111,6 @@ export default function CuriosityAskPage() {
                   className={`group relative flex min-w-0 items-center justify-between gap-4 rounded-xl border p-4 transition-colors ${isWrap ? 'isolate overflow-hidden border-[#F5C451]/35 hover:border-[#F5C451]/60' : 'border-[#3B354E] bg-[#111019]/70 hover:border-purple-500/60'}`}
                   style={isWrap ? { background: WRAP_BACKGROUND } : undefined}
                 >
-                  {isWrap && <WrapConfettiLayer />}
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-[#F2F2F6]">{prompt.question}</p>
                     <p className="mt-1 truncate text-xs text-[#8F8FA3]">{isWrap && <span className="font-semibold" style={{ color: WRAP_GOLD }}>2026 Wrap · Day {prompt.series_step} · </span>}{prompt.response_count} answers · {getStatus(prompt)}</p>

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { buildThreadPath } from '@/lib/threads/thread-url'
 import { storyNotificationPath } from '@/lib/stories/story-url'
 import { notificationInternalPath } from '@/lib/notifications/internal-path'
-import { WRAP_BACKGROUND, WrapConfettiLayer } from '@/components/features/prompts/WrapFestive'
+import { WRAP_BACKGROUND } from '@/components/features/prompts/WrapFestive'
 
 interface NotificationItemProps {
   notification: Notification
@@ -67,7 +67,6 @@ export default function NotificationItem({
       style={isWrap ? { background: WRAP_BACKGROUND } : undefined}
       onClick={handleClick}
     >
-      {isWrap && <WrapConfettiLayer />}
       <div className="flex items-start gap-3">
         {/* Icon */}
         <div className="flex-shrink-0 text-2xl mt-0.5">

@@ -30,7 +30,7 @@ export default function PromptExportPage() {
       <main className="min-h-screen bg-[#0A0A10] px-4 py-8 text-[#F2F2F6]" style={{ background: WRAP_PAGE_BACKGROUND }}>
         <div className="mx-auto max-w-2xl">
           <BackButton fallbackHref={`/curiosity-ask/${prompt.id}/manage`} className="mb-6 inline-flex items-center gap-1 text-sm text-[#8F8FA3] hover:text-white" iconClassName="h-4 w-4" />
-          <WrapPanel className="p-5 md:p-7" scale={0.55} watermark density="full">
+          <WrapPanel confetti className="p-5 md:p-7" scale={0.55} watermark density="full">
             <p className="text-xs font-semibold uppercase tracking-[0.17em]" style={{ color: WRAP_GOLD }}>{series.name} · Day {prompt.series_step} of {resolveSeriesTotal(series, prompt.series_total)}</p>
             <h1 className="mt-2 text-2xl font-medium leading-snug">{prompt.question}</h1>
             <p className="mt-2 text-sm text-[#C8C8D2]">Turn an answer into an image for your status in three steps.</p>
