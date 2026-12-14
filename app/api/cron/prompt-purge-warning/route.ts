@@ -39,6 +39,7 @@ export async function POST(request: NextRequest) {
       .select('id, creator_id, question, expires_at')
       .is('deleted_at', null)
       .eq('is_saved', false)
+      .is('keep_until', null)
       .is('purge_warning_sent_at', null)
       .lte('expires_at', warnCutoff.toISOString())
       .gt('expires_at', purgeCutoff.toISOString())

@@ -19,6 +19,9 @@ export interface PublicAsk {
   is_official: boolean
   correct_option_index: number | null
   tally: number[] | null
+  series_key?: string | null
+  series_step?: number | null
+  series_total?: number | null
 }
 
 export interface PublicAskResponse {

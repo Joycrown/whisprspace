@@ -15,6 +15,7 @@ import {
 import type { PromptResponseFormat } from '@/lib/prompts/types'
 import { ASK_ANSWERED_EVENT } from './PromptDrop'
 import { formatCompactCount } from './AskViewCount'
+import { WrapSection } from './WrapFestive'
 
 const REACTION_META: Record<AskReaction, { emoji: string; label: string }> = {
   same: { emoji: '🫂', label: 'Same' },
@@ -35,6 +36,7 @@ interface PublicAskResponsesProps {
   correctOptionIndex: number | null
   closed: boolean
   initialPage: PublicAskResponsesPage
+  festive?: boolean
 }
 
 export default function PublicAskResponses({
@@ -45,7 +47,9 @@ export default function PublicAskResponses({
   correctOptionIndex,
   closed,
   initialPage,
+  festive = false,
 }: PublicAskResponsesProps) {
+  const cardSurface = festive ? 'border-white/10 bg-black/25' : 'border-[#23232E] bg-[#12121A]'
   const [sort, setSort] = useState<AskSort>('latest')
   const [items, setItems] = useState<PublicAskResponse[]>(initialPage.items)
   const [nextCursor, setNextCursor] = useState<string | null>(initialPage.nextCursor)
@@ -177,9 +181,9 @@ export default function PublicAskResponses({
   }
 
   return (
-    <section className="mx-auto w-full max-w-lg">
+    <WrapSection festive={festive} className="mx-auto w-full max-w-lg" festiveClassName="p-4 md:p-5">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="text-sm font-medium uppercase tracking-[0.16em] text-[#8F8FA3]">
+        <h2 className={`text-sm font-medium uppercase tracking-[0.16em] ${festive ? 'text-[#F5C451]' : 'text-[#8F8FA3]'}`}>
           {isChoice ? 'How people guessed' : 'What people said'}
         </h2>
         {cards.length > 1 && (
@@ -199,7 +203,7 @@ export default function PublicAskResponses({
       </div>
 
       {isChoice && tally && totalGuesses > 0 && (
-        <div className="mb-4 space-y-2 rounded-2xl border border-[#23232E] bg-[#12121A] p-4">
+        <div className={`mb-4 space-y-2 rounded-2xl border p-4 ${cardSurface}`}>
           {options!.map((option, index) => {
             const count = tally[index] ?? 0
             const percent = Math.round((count / totalGuesses) * 100)
@@ -233,7 +237,7 @@ export default function PublicAskResponses({
       {hint && <p className="mb-3 rounded-xl border border-[#8B5CF6]/30 bg-[#8B5CF6]/10 px-3 py-2 text-xs text-[#C4B5FD]">{hint}</p>}
 
       {cards.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[#2A2A38] px-5 py-10 text-center text-sm text-[#8F8FA3]">
+        <div className={`rounded-2xl border border-dashed px-5 py-10 text-center text-sm ${festive ? 'border-white/15 bg-black/20 text-[#C8C8D2]' : 'border-[#2A2A38] text-[#8F8FA3]'}`}>
           {closed ? 'No one answered before it closed.' : isChoice ? 'No comments yet.' : 'No answers yet. Yours could be the first.'}
         </div>
       ) : (
@@ -243,7 +247,7 @@ export default function PublicAskResponses({
             const mine = viewer.reactions[item.id] ?? []
             const locked = !viewer.answered
             return (
-              <article key={item.id} className={`rounded-2xl border p-4 ${isOwn ? 'border-[#8B5CF6]/40 bg-[#8B5CF6]/[0.06]' : 'border-[#23232E] bg-[#12121A]'}`}>
+              <article key={item.id} className={`rounded-2xl border p-4 ${isOwn ? 'border-[#8B5CF6]/40 bg-[#8B5CF6]/[0.06]' : cardSurface}`}>
                 <div className="mb-1.5 flex flex-wrap items-center gap-2">
                   {isChoice && item.option_index !== null && options?.[item.option_index] && (
                     <p className="text-xs font-medium text-[#C4B5FD]">Picked: {options[item.option_index]}</p>
@@ -300,6 +304,6 @@ export default function PublicAskResponses({
         </button>
       )}
       {loadError && <p className="mt-2 text-center text-xs text-red-300">{loadError}</p>}
-    </section>
+    </WrapSection>
   )
 }

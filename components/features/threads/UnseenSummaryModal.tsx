@@ -101,6 +101,7 @@ export function UnseenSummaryModal() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.4 }}
+            data-app-overlay
             className="fixed inset-0 z-[1200] flex items-center justify-center p-6"
             style={{ backgroundColor: '#0A0A10' }}
           >
