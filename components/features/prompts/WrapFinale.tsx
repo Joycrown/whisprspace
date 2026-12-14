@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { Check, Download, Loader2, Share2 } from 'lucide-react'
 import type { AspectRatio } from '@/lib/prompts/carousel-layout'
 import { buildIcebreakerResults } from '@/lib/prompts/icebreaker-results'
-import type { PromptSeries, PromptSeriesDay } from '@/lib/prompts/series'
+import { getSeriesTotal, type PromptSeries, type PromptSeriesDay } from '@/lib/prompts/series'
 import { track } from '@/lib/analytics/track'
 import WrapSlide, { WRAP_SLIDE_DIMENSIONS, type WrapDayBody, type WrapSlideData } from './WrapSlide'
 import { WRAP_BUTTON_GRADIENT, WRAP_GOLD, WRAP_ROW, WRAP_ROW_ACTIVE, WrapPanel } from './WrapFestive'
@@ -88,6 +88,7 @@ interface WrapFinaleProps {
 }
 
 export default function WrapFinale({ series, days }: WrapFinaleProps) {
+  const total = getSeriesTotal(series, days)
   const [ratio, setRatio] = useState<AspectRatio>('story')
   const [draft, setDraft] = useState<FinaleDraft>(EMPTY_DRAFT)
   const [draftLoaded, setDraftLoaded] = useState(false)
@@ -137,14 +138,14 @@ export default function WrapFinale({ series, days }: WrapFinaleProps) {
         kind: 'day',
         seriesName: series.name,
         step: day.series_step,
-        total: series.steps.length,
+        total,
         question: day.question,
         body: buildDayBody(day, pick),
         comment: (draft.comments[day.series_step] ?? '').trim(),
       })),
       { kind: 'outro', seriesName: series.name },
     ]
-  }, [included, draft.comments, series])
+  }, [included, draft.comments, series, total])
 
   const renderKey = `${ratio}|${JSON.stringify(slides)}`
   const commentCount = included.filter(({ day }) => (draft.comments[day.series_step] ?? '').trim()).length

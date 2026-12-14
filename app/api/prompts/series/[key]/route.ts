@@ -1,7 +1,59 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/core/supabase/admin-client'
 import { resolveUserFromRequest } from '@/lib/security/request-auth'
-import { getPromptSeries } from '@/lib/prompts/series'
+import { getPromptSeries, isSeriesLaunchOpen, isValidSeriesTotal } from '@/lib/prompts/series'
+
+export async function PATCH(
+  request: NextRequest,
+  context: { params: Promise<{ key: string }> }
+) {
+  const { key } = await context.params
+  const series = getPromptSeries(key)
+  if (!series) return NextResponse.json({ error: 'Series not found.' }, { status: 404 })
+  if (!isSeriesLaunchOpen(series)) return NextResponse.json({ error: `${series.name} has ended.` }, { status: 410 })
+
+  const user = await resolveUserFromRequest(request)
+  if (!user) return NextResponse.json({ error: 'Sign in to change your wrap.' }, { status: 401 })
+
+  const body = (await request.json().catch(() => null)) as { total?: unknown } | null
+  const total = Number(body?.total)
+  if (!isValidSeriesTotal(series, total)) {
+    return NextResponse.json({ error: `Your wrap can be ${series.minDays} to ${series.maxDays} days.` }, { status: 400 })
+  }
+
+  const { data: last, error: lastError } = await supabaseAdmin
+    .from('prompts')
+    .select('series_step')
+    .eq('creator_id', user.id)
+    .eq('series_key', series.key)
+    .is('deleted_at', null)
+    .order('series_step', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  if (lastError) {
+    console.error('[PromptSeries] Failed to read series length:', lastError.message)
+    return NextResponse.json({ error: 'Unable to change your wrap.' }, { status: 500 })
+  }
+  if (last && last.series_step > total) {
+    return NextResponse.json({ error: `You’ve already posted Day ${last.series_step}, so your wrap needs at least ${last.series_step} days.` }, { status: 400 })
+  }
+
+  if (last) {
+    const { error } = await supabaseAdmin
+      .from('prompts')
+      .update({ series_total: total })
+      .eq('creator_id', user.id)
+      .eq('series_key', series.key)
+      .is('deleted_at', null)
+    if (error) {
+      console.error('[PromptSeries] Failed to change series length:', error.message)
+      return NextResponse.json({ error: 'Unable to change your wrap.' }, { status: 500 })
+    }
+  }
+
+  return NextResponse.json({ total })
+}
 
 export async function GET(
   request: NextRequest,
@@ -30,7 +82,7 @@ export async function GET(
 
   const { data: prompts, error } = await supabaseAdmin
     .from('prompts')
-    .select('id, question, mode, response_count, expires_at, response_format, options, correct_option_index, series_step, created_at')
+    .select('id, question, mode, response_count, expires_at, response_format, options, correct_option_index, series_step, series_total, created_at')
     .eq('creator_id', user.id)
     .eq('series_key', series.key)
     .is('deleted_at', null)

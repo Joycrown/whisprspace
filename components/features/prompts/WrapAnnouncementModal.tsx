@@ -9,11 +9,12 @@ import { useUserStore } from '@/store/userStore'
 import { promptApi } from '@/lib/prompts/api-client'
 import { track } from '@/lib/analytics/track'
 import { WRAP_2026, formatSeriesDate, isSeriesLaunchOpen } from '@/lib/prompts/series'
+import { storiesIsHome } from '@/lib/stories/config'
 
 const series = WRAP_2026
 const STORAGE_KEY = `whispr_${series.key}_announcement`
 const SESSION_KEY = `${STORAGE_KEY}:session`
-const PROMO_ROUTES = new Set(['/', '/discussions', '/inbox', '/curiosity-ask', '/my-discussions'])
+const PROMO_ROUTES = new Set([...(storiesIsHome ? ['/'] : []), '/discussions', '/inbox', '/curiosity-ask', '/my-discussions'])
 const SHOW_DELAY_MS = 2000
 const SNOOZE_MS = 2 * 24 * 60 * 60 * 1000
 const MAX_DISMISSALS = 2
@@ -68,7 +69,7 @@ const snooze = () => {
 const otherOverlayOpen = () => Boolean(document.querySelector('[data-app-overlay]'))
 
 const POINTS = [
-  { icon: Send, text: '5 fun questions about you, one a day on your status' },
+  { icon: Send, text: 'A fun question about you each day on your status. 5 days, or as many as you want' },
   { icon: MessageCircleHeart, text: 'Your people answer anonymously. Only you see the answers' },
   { icon: Gift, text: 'Turn the best answers into your wrap and share it' },
 ]

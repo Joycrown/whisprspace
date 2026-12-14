@@ -16,9 +16,9 @@ export function getPublicAsk(id: string): Promise<PublicAsk | null> {
       const { data, error } = await supabaseAdmin.rpc('get_public_ask', { p_prompt_id: id })
       if (error) throw new Error(error.message)
       const ask = (data as PublicAsk | null) ?? null
-      if (!ask || 'series_key' in ask) return ask
-      const { data: row } = await supabaseAdmin.from('prompts').select('series_key, series_step').eq('id', id).maybeSingle()
-      return { ...ask, series_key: row?.series_key ?? null, series_step: row?.series_step ?? null }
+      if (!ask || 'series_total' in ask) return ask
+      const { data: row } = await supabaseAdmin.from('prompts').select('series_key, series_step, series_total').eq('id', id).maybeSingle()
+      return { ...ask, series_key: row?.series_key ?? null, series_step: row?.series_step ?? null, series_total: row?.series_total ?? null }
     },
     ['public-ask', id],
     { revalidate: PUBLIC_ASK_REVALIDATE_SECONDS, tags: [askTag(id)] }
