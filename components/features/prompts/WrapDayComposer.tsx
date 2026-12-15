@@ -6,8 +6,9 @@ import posthog from 'posthog-js'
 import { PROMPT_LIBRARY } from '@/lib/prompts/library'
 import { promptApi } from '@/lib/prompts/api-client'
 import { PROMPT_DURATIONS, type Prompt, type PromptDuration, type PromptResponseFormat } from '@/lib/prompts/types'
-import { getSeriesLibrary, getSeriesStep, getSeriesStepPrompt, type PromptSeries } from '@/lib/prompts/series'
+import { getSeriesLibrary, getSeriesStep, getSeriesStepPrompt, type PromptSeries, type PromptSeriesDay } from '@/lib/prompts/series'
 import { buildPromptPath } from '@/lib/prompts/prompt-url'
+import { draftFromDay, type WrapDayDraft } from '@/lib/prompts/wrap-plan'
 import { useShareLink } from '@/lib/hooks/useShareLink'
 import { useUserStore } from '@/store/userStore'
 import { ShareDropdown } from '@/components/features/inbox/ShareDropdown'
@@ -19,30 +20,32 @@ const MIN_OPTIONS = 2
 const MAX_OPTIONS = 5
 const SWAP_PAGE_SIZE = 5
 
-export interface WrapDayDraft {
-  question: string
-  libraryKey: string | null
-  responseFormat: PromptResponseFormat
-  options: string[]
-  correctOptionIndex: number
-}
-
 interface WrapDayComposerProps {
   series: PromptSeries
   step: number
   total: number
   isLast: boolean
   draft?: WrapDayDraft | null
+  existing?: PromptSeriesDay | null
   onSaveDraft: (draft: WrapDayDraft | null) => void
   onPublished: () => void
+  onRemoved?: () => void
   onClose: () => void
 }
 
-export default function WrapDayComposer({ series, step, total, isLast, draft, onSaveDraft, onPublished, onClose }: WrapDayComposerProps) {
+type PublishedDay = Pick<Prompt, 'id' | 'question' | 'expires_at'>
+
+const snapshot = (value: WrapDayDraft) => {
+  const isChoice = value.responseFormat === 'choice'
+  return JSON.stringify([value.question.trim(), value.libraryKey, value.responseFormat, isChoice ? value.options.map((option) => option.trim()) : [], isChoice ? value.correctOptionIndex : 0])
+}
+
+export default function WrapDayComposer({ series, step, total, isLast, draft, existing, onSaveDraft, onPublished, onRemoved, onClose }: WrapDayComposerProps) {
   const isPremium = Boolean(useUserStore((state) => state.session.user?.isPremium))
   const stepInfo = getSeriesStep(series, step)
   const suggested = getSeriesStepPrompt(series, step)
-  const initial: WrapDayDraft | null = draft ?? (suggested
+  const isEditing = Boolean(existing)
+  const initial: WrapDayDraft | null = existing ? draftFromDay(existing) : draft ?? (suggested
     ? {
         question: suggested.question,
         libraryKey: suggested.key,
@@ -63,7 +66,9 @@ export default function WrapDayComposer({ series, step, total, isLast, draft, on
   const [showSettings, setShowSettings] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [created, setCreated] = useState<Prompt | null>(null)
+  const [created, setCreated] = useState<PublishedDay | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const [isRemoving, setIsRemoving] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const questionRef = useRef<HTMLTextAreaElement>(null)
   const shareButtonRef = useRef<HTMLButtonElement>(null)
@@ -123,10 +128,52 @@ export default function WrapDayComposer({ series, step, total, isLast, draft, on
 
   const isChoice = responseFormat === 'choice'
   const isChoiceValid = !isChoice || (options.length >= MIN_OPTIONS && options.length <= MAX_OPTIONS && options.every((option) => option.trim().length > 0))
-  const canPublish = Boolean(question.trim()) && isChoiceValid && !isSubmitting
+  const isUnchanged = Boolean(isEditing && initial && snapshot(initial) === snapshot({ question, libraryKey, responseFormat, options, correctOptionIndex }))
+  const canPublish = Boolean(question.trim()) && isChoiceValid && !isSubmitting && !isRemoving && !isUnchanged
+
+  const saveChanges = async () => {
+    if (!existing || !canPublish) return
+    setError(null)
+    setIsSubmitting(true)
+    try {
+      const { prompt } = await promptApi<{ prompt: PublishedDay }>(`/api/prompts/${existing.id}/series-day`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          question,
+          libraryKey,
+          responseFormat,
+          options: isChoice ? options.map((option) => option.trim()) : undefined,
+          correctOptionIndex: isChoice ? correctOptionIndex : undefined,
+        }),
+      })
+      setCreated(prompt)
+      onPublished()
+      try { posthog.capture('wrap_day_edited', { series_key: series.key, series_step: step, response_format: responseFormat }) } catch {}
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save your changes.')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const removeDay = async () => {
+    if (!existing || isRemoving) return
+    setError(null)
+    setIsRemoving(true)
+    try {
+      await promptApi(`/api/prompts/${existing.id}/series-day`, { method: 'DELETE' })
+      try { posthog.capture('wrap_day_removed', { series_key: series.key, series_step: step }) } catch {}
+      onRemoved?.()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to remove this day.')
+      setConfirmRemove(false)
+      setIsRemoving(false)
+    }
+  }
 
   const publish = async () => {
     if (!canPublish) return
+    if (isEditing) return saveChanges()
     setError(null)
     setIsSubmitting(true)
     try {
@@ -169,12 +216,12 @@ export default function WrapDayComposer({ series, step, total, isLast, draft, on
 
   return (
     <div ref={rootRef} className="relative scroll-mt-4 overflow-hidden rounded-2xl border border-[#F5C451]/40 bg-[#1A1524] p-5 md:p-6">
-      {created && <WrapConfettiBurst />}
+      {created && !isEditing && <WrapConfettiBurst />}
 
       <div className="relative">
         <div className="flex items-start justify-between gap-3">
           <p className="text-xs font-semibold uppercase tracking-[0.18em]" style={{ color: WRAP_GOLD }}>
-            Day {step} of {total}{showTitle && stepInfo ? ` · ${stepInfo.title}` : ''}
+            {isEditing ? `Editing Day ${step}` : `Day ${step} of ${total}${showTitle && stepInfo ? ` · ${stepInfo.title}` : ''}`}
           </p>
           {!created && (
             <button type="button" onClick={onClose} aria-label="Close" className="-mr-1 -mt-1 rounded-full p-1 text-[#8F8FA3] hover:bg-white/5 hover:text-white">
@@ -186,9 +233,11 @@ export default function WrapDayComposer({ series, step, total, isLast, draft, on
         {created ? (
           <div className="pt-4 text-center">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-[#5DCAA5]/30 bg-[#5DCAA5]/10"><Check className="h-7 w-7 text-[#5DCAA5]" /></div>
-            <p className="text-xl font-semibold text-white">Day {step} is live!</p>
+            <p className="text-xl font-semibold text-white">{isEditing ? `Day ${step} is updated` : `Day ${step} is live!`}</p>
             <p className="mx-auto mt-1 max-w-sm text-sm text-[#C8C8D2]">
-              {isLast ? `That's all ${total} days. Post it on your status, then build your wrap once the answers come in.` : 'Post it on your status now so people can answer. We’ll remind you when it’s time for the next day.'}
+              {isEditing
+                ? 'Your link stays the same. If it’s already on your status, post it again so the preview shows the new question.'
+                : isLast ? `That's all ${total} days. Post it on your status, then build your wrap once the answers come in.` : 'Post it on your status now so people can answer. We’ll remind you when it’s time for the next day.'}
             </p>
             <p className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3 text-left text-sm text-[#E9E1FF]">{created.question}</p>
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
@@ -208,6 +257,7 @@ export default function WrapDayComposer({ series, step, total, isLast, draft, on
           </div>
         ) : (
           <>
+            {isEditing && <p className="mt-2 text-xs text-[#8F8FA3]">No one has answered yet, so you can still change it. Your link stays the same.</p>}
             <textarea
               ref={questionRef}
               value={question}
@@ -285,7 +335,7 @@ export default function WrapDayComposer({ series, step, total, isLast, draft, on
               </div>
             )}
 
-            <div className="mt-4 rounded-xl border border-white/10 bg-black/20">
+            {!isEditing && <div className="mt-4 rounded-xl border border-white/10 bg-black/20">
               <button type="button" onClick={() => setShowSettings((value) => !value)} className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-xs text-[#C8C8D2]">
                 <span>{settingsSummary}</span>
                 <span className="inline-flex shrink-0 items-center gap-1 text-[#8F8FA3]">Change <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showSettings ? 'rotate-180' : ''}`} /></span>
@@ -317,7 +367,7 @@ export default function WrapDayComposer({ series, step, total, isLast, draft, on
                   <p className="text-[11px] text-[#5C5C6E]">You can’t change who sees the answers after you publish.</p>
                 </div>
               )}
-            </div>
+            </div>}
 
             {error && <p className="mt-3 rounded-xl border border-red-400/25 bg-red-400/10 px-3 py-2 text-sm text-red-200">{error}</p>}
 
@@ -328,11 +378,33 @@ export default function WrapDayComposer({ series, step, total, isLast, draft, on
               className={`mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r text-sm font-semibold text-white shadow-[0_0_24px_rgba(245,196,81,0.25)] disabled:cursor-not-allowed disabled:opacity-40 ${WRAP_BUTTON_GRADIENT}`}
             >
               {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {isSubmitting ? 'Publishing…' : `Publish Day ${step}`}
+              {isEditing ? (isSubmitting ? 'Saving…' : 'Save changes') : isSubmitting ? 'Publishing…' : `Publish Day ${step}`}
             </button>
-            <button type="button" onClick={saveForLater} disabled={isSubmitting} className="mt-2 h-10 w-full text-sm text-[#C8C8D2] hover:text-white disabled:opacity-40">
-              {question.trim() ? 'Save for later' : draft ? 'Clear my plan' : 'Not now'}
-            </button>
+            {isEditing ? (
+              <>
+                <button type="button" onClick={onClose} disabled={isSubmitting || isRemoving} className="mt-2 h-10 w-full text-sm text-[#C8C8D2] hover:text-white disabled:opacity-40">Cancel</button>
+                {confirmRemove ? (
+                  <div className="mt-3 rounded-xl border border-red-400/25 bg-red-400/[0.06] p-3">
+                    <p className="text-sm font-medium text-white">Remove Day {step}?</p>
+                    <p className="mt-1 text-xs leading-5 text-[#C8C8D2]">The link you shared will stop working. You can post Day {step} again after.</p>
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <button type="button" onClick={removeDay} disabled={isRemoving} className="flex h-9 items-center justify-center gap-2 rounded-lg bg-red-500/80 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50">
+                        {isRemoving && <Loader2 className="h-4 w-4 animate-spin" />} Remove
+                      </button>
+                      <button type="button" onClick={() => setConfirmRemove(false)} disabled={isRemoving} className="h-9 rounded-lg border border-white/15 text-sm text-[#E6E6EC] hover:bg-white/5 disabled:opacity-50">Keep it</button>
+                    </div>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => setConfirmRemove(true)} disabled={isSubmitting} className="mt-1 inline-flex h-9 w-full items-center justify-center gap-1.5 text-xs text-red-300/80 hover:text-red-200 disabled:opacity-40">
+                    <Trash2 className="h-3.5 w-3.5" /> Remove Day {step}
+                  </button>
+                )}
+              </>
+            ) : (
+              <button type="button" onClick={saveForLater} disabled={isSubmitting} className="mt-2 h-10 w-full text-sm text-[#C8C8D2] hover:text-white disabled:opacity-40">
+                {question.trim() ? 'Save for later' : draft ? 'Clear my plan' : 'Not now'}
+              </button>
+            )}
           </>
         )}
       </div>
