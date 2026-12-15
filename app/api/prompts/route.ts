@@ -1,43 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/core/supabase/admin-client'
-import { containsBlockedContent } from '@/lib/moderation/blocklist'
-import { getLibraryPrompt } from '@/lib/prompts/library'
+import { parseAskContent } from '@/lib/prompts/ask-content'
 import { getPublicAskWindowHours } from '@/lib/prompts/config'
-import { hasThirdPartyPromptFraming } from '@/lib/prompts/safety'
-import { getPromptSeries, getSeriesStep, isSeriesLaunchOpen, resolveSeriesTotal } from '@/lib/prompts/series'
-import { PROMPT_CATEGORIES, PROMPT_DURATIONS, PROMPT_RESPONSE_FORMATS, type PromptCategory, type PromptDuration, type PromptResponseFormat } from '@/lib/prompts/types'
+import { getPromptSeries, getSeriesStep, isSeriesLaunchOpen, isValidSeriesTotal } from '@/lib/prompts/series'
+import { PROMPT_CATEGORIES, PROMPT_DURATIONS, type PromptCategory, type PromptDuration } from '@/lib/prompts/types'
 import { resolveUserFromRequest } from '@/lib/security/request-auth'
-import { sanitizeEnumValue, sanitizeSingleLineInput } from '@/lib/security/input-sanitization'
-
-const MIN_OPTIONS = 2
-const MAX_OPTIONS = 5
-const MAX_OPTION_LENGTH = 80
-
-type ParsedChoice =
-  | { ok: true; options: string[]; correctOptionIndex: number }
-  | { ok: false; error: string }
-
-function parseChoicePayload(raw: Record<string, unknown>): ParsedChoice {
-  const rawOptions = Array.isArray(raw.options) ? raw.options : []
-  const options = rawOptions
-    .map((option) => sanitizeSingleLineInput(option, { maxLength: MAX_OPTION_LENGTH }))
-    .filter(Boolean)
-
-  if (options.length < MIN_OPTIONS || options.length > MAX_OPTIONS) {
-    return { ok: false, error: `Choose between ${MIN_OPTIONS} and ${MAX_OPTIONS} options.` }
-  }
-
-  const correctOptionIndex = Number(raw.correctOptionIndex)
-  if (
-    !Number.isInteger(correctOptionIndex) ||
-    correctOptionIndex < 0 ||
-    correctOptionIndex >= options.length
-  ) {
-    return { ok: false, error: 'Mark which option is the true one.' }
-  }
-
-  return { ok: true, options, correctOptionIndex }
-}
+import { sanitizeEnumValue } from '@/lib/security/input-sanitization'
 
 const ACTIVE_PROMPT_LIMIT = 10
 
@@ -111,7 +79,7 @@ export async function POST(request: NextRequest) {
 
     let seriesTotal: number | null = null
     if (series && seriesStep) {
-      const { data: existing } = await supabaseAdmin
+      const { data: existing, error: existingError } = await supabaseAdmin
         .from('prompts')
         .select('series_total')
         .eq('creator_id', creator.id)
@@ -120,21 +88,25 @@ export async function POST(request: NextRequest) {
         .not('series_total', 'is', null)
         .limit(1)
         .maybeSingle()
-      const total: number = Number(existing?.series_total) || resolveSeriesTotal(series, raw.seriesTotal)
+      if (existingError) {
+        console.error('[Prompts] Failed to read series length:', existingError.message)
+        return NextResponse.json({ error: 'Unable to create your ask.' }, { status: 500 })
+      }
+      const total: number = Number(existing?.series_total) || (raw.seriesTotal === undefined ? series.defaultDays : Number(raw.seriesTotal))
+      if (!isValidSeriesTotal(series, total)) {
+        return NextResponse.json({ error: `Your wrap can be ${series.minDays} to ${series.maxDays} days.` }, { status: 400 })
+      }
       if (seriesStep.step > total) {
         return NextResponse.json({ error: `Your wrap is ${total} days long. Make it longer to add Day ${seriesStep.step}.` }, { status: 400 })
       }
       seriesTotal = total
     }
 
-    const libraryKey = typeof raw.libraryKey === 'string' ? raw.libraryKey : null
-    const libraryPrompt = getLibraryPrompt(libraryKey)
-    if (!libraryPrompt && (typeof raw.question !== 'string' || raw.question.trim().length > 280)) {
-      return NextResponse.json({ error: 'Your question cannot exceed 280 characters.' }, { status: 400 })
+    const parsed = parseAskContent(raw)
+    if (!parsed.ok) {
+      return NextResponse.json({ error: parsed.error }, { status: parsed.status })
     }
-    const question = libraryPrompt
-      ? libraryPrompt.question
-      : sanitizeSingleLineInput(raw.question, { maxLength: 280 })
+    const { question, library: libraryPrompt, responseFormat, options, correctOptionIndex } = parsed.content
     const category = series
       ? series.category
       : libraryPrompt
@@ -148,52 +120,6 @@ export async function POST(request: NextRequest) {
         { error: 'The 7-day duration is a premium feature. Upgrade to keep an ask open for a full week.' },
         { status: 403 }
       )
-    }
-
-    if (question.length < 3) {
-      return NextResponse.json({ error: 'Your question needs at least 3 characters.' }, { status: 400 })
-    }
-
-    if (containsBlockedContent(question).blocked || hasThirdPartyPromptFraming(question)) {
-      return NextResponse.json(
-        { error: 'Asks need to invite people to share their own experience.' },
-        { status: 422 }
-      )
-    }
-
-    const hasOwnChoicePayload = Array.isArray(raw.options)
-    const responseFormat = sanitizeEnumValue(
-      raw.responseFormat,
-      PROMPT_RESPONSE_FORMATS,
-      hasOwnChoicePayload ? 'choice' : (libraryPrompt?.responseFormat ?? 'text')
-    ) as PromptResponseFormat
-
-    let options: string[] | null = null
-    let correctOptionIndex: number | null = null
-
-    if (responseFormat === 'choice') {
-      if (hasOwnChoicePayload) {
-        const parsed = parseChoicePayload(raw)
-        if (!parsed.ok) {
-          return NextResponse.json({ error: parsed.error }, { status: 400 })
-        }
-        options = parsed.options
-        correctOptionIndex = parsed.correctOptionIndex
-      } else if (libraryPrompt?.options && libraryPrompt.correctOptionIndex !== undefined) {
-        options = libraryPrompt.options
-        correctOptionIndex = libraryPrompt.correctOptionIndex
-      } else {
-        return NextResponse.json({ error: 'Choose between 2 and 5 options.' }, { status: 400 })
-      }
-
-      for (const option of options) {
-        if (containsBlockedContent(option).blocked) {
-          return NextResponse.json(
-            { error: 'One of your options isn\'t allowed. Please rephrase it.' },
-            { status: 422 }
-          )
-        }
-      }
     }
 
     const { count, error: countError } = await supabaseAdmin

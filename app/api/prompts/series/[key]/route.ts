@@ -82,7 +82,7 @@ export async function GET(
 
   const { data: prompts, error } = await supabaseAdmin
     .from('prompts')
-    .select('id, question, mode, response_count, expires_at, response_format, options, correct_option_index, series_step, series_total, created_at')
+    .select('id, question, library_key, mode, response_count, expires_at, response_format, options, correct_option_index, series_step, series_total, created_at')
     .eq('creator_id', user.id)
     .eq('series_key', series.key)
     .is('deleted_at', null)

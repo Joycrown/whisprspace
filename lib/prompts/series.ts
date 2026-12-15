@@ -4,6 +4,7 @@ import type { PromptCategory, PromptLibraryItem, PromptMode, PromptResponseForma
 export interface PromptSeriesDay {
   id: string
   question: string
+  library_key: string | null
   mode: PromptMode
   response_count: number
   expires_at: string | null
@@ -51,7 +52,7 @@ export const WRAP_2026: PromptSeries = {
   lastLaunchAt: '2027-01-07T23:59:59+01:00',
   keepUntil: '2027-01-15T23:59:59+01:00',
   defaultDays: 5,
-  minDays: 3,
+  minDays: 5,
   maxDays: 15,
   themes: [
     { title: 'My 2026, the movie', libraryKey: 'wrap2026-movie-title' },

@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowRight, Check, ChevronRight, Gift, Loader2, Minus, PenLine, Plus } from 'lucide-react'
+import { ArrowRight, Check, ChevronRight, Gift, Loader2, Minus, PenLine, Plus, RotateCcw } from 'lucide-react'
 import BackButton from '@/components/navigation/BackButton'
-import WrapDayComposer, { type WrapDayDraft } from '@/components/features/prompts/WrapDayComposer'
+import WrapDayComposer from '@/components/features/prompts/WrapDayComposer'
 import WrapFinale from '@/components/features/prompts/WrapFinale'
 import WrapHero from '@/components/features/prompts/WrapHero'
 import { markWrapAnnouncementDone } from '@/components/features/prompts/WrapAnnouncementModal'
@@ -13,24 +13,10 @@ import { WRAP_BUTTON_GRADIENT, WRAP_GOLD, WRAP_PAGE_BACKGROUND, WRAP_ROW, WRAP_R
 import { useUserStore } from '@/store/userStore'
 import { promptApi } from '@/lib/prompts/api-client'
 import { WRAP_2026, formatSeriesDate, getSeriesPlan, getSeriesStepPrompt, getSeriesTotal, isSeriesAvailable, isSeriesLaunchOpen, type PromptSeriesDay, type PromptSeriesStep } from '@/lib/prompts/series'
+import { readWrapStorage, rememberRemovedDay, wrapStorageKey, writeWrapStorage, type WrapDayDraft } from '@/lib/prompts/wrap-plan'
 
 const series = WRAP_2026
-const storageKey = (userId: string, name: 'days' | 'plan') => `whispr_${series.key}_${name}:${userId}`
-
-const readStorage = <T,>(key: string, fallback: T): T => {
-  try {
-    const raw = window.localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : fallback
-  } catch {
-    return fallback
-  }
-}
-
-const writeStorage = (key: string, value: unknown) => {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value))
-  } catch {}
-}
+const storageKey = (userId: string, name: 'days' | 'plan') => wrapStorageKey(series, userId, name)
 
 function LengthStepper({ value, min, disabled, onChange }: { value: number; min: number; disabled?: boolean; onChange: (total: number) => void }) {
   const stepClass = 'flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 text-white transition-colors hover:border-[#F5C451]/50 disabled:cursor-not-allowed disabled:opacity-30'
@@ -74,6 +60,8 @@ export default function WrapPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [activeStep, setActiveStep] = useState<number | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [repostingId, setRepostingId] = useState<string | null>(null)
   const [finaleOpen, setFinaleOpen] = useState(false)
   const [chosenTotal, setChosenTotal] = useState<number | null>(null)
   const [drafts, setDrafts] = useState<Record<number, WrapDayDraft>>({})
@@ -104,18 +92,29 @@ export default function WrapPage() {
   useEffect(() => {
     if (!sessionValidated || needsSignup || !userId) return
     markWrapAnnouncementDone()
-    const stored = readStorage<number | null>(storageKey(userId, 'days'), null)
+    const stored = readWrapStorage<number | null>(storageKey(userId, 'days'), null)
     setChosenTotal(stored)
-    setDrafts(readStorage<Record<number, WrapDayDraft>>(storageKey(userId, 'plan'), {}))
+    setDrafts(readWrapStorage<Record<number, WrapDayDraft>>(storageKey(userId, 'plan'), {}))
     let active = true
     loadDays().then((loaded) => {
       if (!active) return
       setLoading(false)
-      const requested = Number(new URLSearchParams(window.location.search).get('post'))
-      if (!requested) return
+      const params = new URLSearchParams(window.location.search)
+      const requested = Number(params.get('post'))
+      const editStep = Number(params.get('edit'))
+      if (!requested && !editStep) return
       window.history.replaceState(null, '', series.path)
-      const loadedTotal = getSeriesTotal(series, loaded ?? [], stored)
-      if (loaded && isSeriesLaunchOpen(series) && requested >= 1 && requested <= loadedTotal && !loaded.some((day) => day.series_step === requested)) {
+      if (!loaded || !isSeriesLaunchOpen(series)) return
+      if (editStep) {
+        const day = loaded.find((item) => item.series_step === editStep)
+        if (day && day.response_count === 0 && openLabel(day.expires_at).live) {
+          setActiveStep(editStep)
+          setEditingId(day.id)
+        }
+        return
+      }
+      const loadedTotal = getSeriesTotal(series, loaded, stored)
+      if (requested >= 1 && requested <= loadedTotal && !loaded.some((day) => day.series_step === requested)) {
         setActiveStep(requested)
       }
     })
@@ -158,7 +157,7 @@ export default function WrapPage() {
     if (activeStep && activeStep > next) setActiveStep(null)
     if (!days.length) {
       setChosenTotal(next)
-      if (userId) writeStorage(storageKey(userId, 'days'), next)
+      if (userId) writeWrapStorage(storageKey(userId, 'days'), next)
       setLengthOpen(false)
       return
     }
@@ -180,13 +179,48 @@ export default function WrapPage() {
     if (draft) next[step] = draft
     else delete next[step]
     setDrafts(next)
-    writeStorage(storageKey(userId, 'plan'), next)
+    writeWrapStorage(storageKey(userId, 'plan'), next)
+  }
+
+  const openComposer = (step: number, dayId: string | null = null) => {
+    setActiveStep(step)
+    setEditingId(dayId)
+  }
+
+  const closeComposer = () => {
+    setActiveStep(null)
+    setEditingId(null)
+  }
+
+  const afterRemove = (day: PromptSeriesDay) => {
+    if (userId) {
+      rememberRemovedDay(series, userId, day)
+      setChosenTotal(readWrapStorage<number | null>(storageKey(userId, 'days'), null))
+      setDrafts(readWrapStorage<Record<number, WrapDayDraft>>(storageKey(userId, 'plan'), {}))
+    }
+    setDays((current) => current.filter((item) => item.id !== day.id))
+    closeComposer()
+    loadDays()
+  }
+
+  const repostDay = async (day: PromptSeriesDay) => {
+    setError(null)
+    setRepostingId(day.id)
+    try {
+      await promptApi(`/api/prompts/${day.id}/series-day`, { method: 'DELETE' })
+      afterRemove(day)
+      openComposer(day.series_step)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to post this day again.')
+    } finally {
+      setRepostingId(null)
+    }
   }
 
   const starAction: HeroAction | null = firstToStar ? { label: `Star Day ${firstToStar.series_step} answers`, href: `/curiosity-ask/${firstToStar.id}/manage` } : null
   const buildAction: HeroAction = { label: 'Build my wrap', onClick: openFinale }
   const primary: HeroAction | null = launchOpen && nextStep
-    ? { label: `Post Day ${nextStep.step}`, onClick: () => setActiveStep(nextStep.step) }
+    ? { label: `Post Day ${nextStep.step}`, onClick: () => openComposer(nextStep.step) }
     : finaleReady ? buildAction : starAction
   const secondary: HeroAction | null = launchOpen && nextStep ? (finaleReady ? buildAction : starAction) : finaleReady ? starAction : null
 
@@ -274,17 +308,20 @@ export default function WrapPage() {
               <div className="mt-4 space-y-2">
                 {plan.map((step) => {
                   if (activeStep === step.step) {
+                    const editing = editingId ? days.find((item) => item.id === editingId) ?? null : null
                     return (
                       <WrapDayComposer
-                        key={step.step}
+                        key={`${step.step}-${editingId ?? 'new'}`}
                         series={series}
                         step={step.step}
                         total={total}
                         isLast={plan.every((item) => item.step === step.step || days.some((posted) => posted.series_step === item.step))}
                         draft={drafts[step.step] ?? null}
+                        existing={editing}
                         onSaveDraft={(draft) => saveDraft(step.step, draft)}
                         onPublished={() => { loadDays() }}
-                        onClose={() => setActiveStep(null)}
+                        onRemoved={editing ? () => afterRemove(editing) : undefined}
+                        onClose={closeComposer}
                       />
                     )
                   }
@@ -295,20 +332,35 @@ export default function WrapPage() {
                     const status = openLabel(day.expires_at)
                     const starred = day.starred.length
                     const needsStar = day.response_count > 0 && starred === 0 && !isChoiceDay(day)
+                    const canChange = launchOpen && day.response_count === 0
+                    const reposting = repostingId === day.id
                     return (
-                      <Link key={step.step} href={`/curiosity-ask/${day.id}/manage`} className={`flex items-center gap-3 rounded-xl border p-3 transition-colors hover:border-[#F5C451]/40 ${WRAP_ROW}`}>
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#5DCAA5]/15 text-[#5DCAA5]"><Check className="h-3.5 w-3.5" /></span>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium">Day {step.step} · {titleFor(step, day.question) ?? day.question}</p>
-                          <p className="mt-0.5 text-xs text-[#8F8FA3]">
-                            <span className={status.live ? 'text-[#5DCAA5]' : undefined}>{status.text}</span>
-                            {' · '}{plural(day.response_count, 'answer')}
-                            {starred > 0 && <span style={{ color: WRAP_GOLD }}> · {starred} starred</span>}
-                            {needsStar && <span className="text-[#FCA46A]"> · star your favourites</span>}
-                          </p>
-                        </div>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-[#5C5C6E]" />
-                      </Link>
+                      <div key={step.step} className={`flex items-center gap-3 rounded-xl border p-3 transition-colors hover:border-[#F5C451]/40 ${WRAP_ROW}`}>
+                        <Link href={`/curiosity-ask/${day.id}/manage`} className="flex min-w-0 flex-1 items-center gap-3">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#5DCAA5]/15 text-[#5DCAA5]"><Check className="h-3.5 w-3.5" /></span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium">Day {step.step} · {titleFor(step, day.question) ?? day.question}</p>
+                            <p className="mt-0.5 text-xs text-[#8F8FA3]">
+                              <span className={status.live ? 'text-[#5DCAA5]' : undefined}>{status.text}</span>
+                              {' · '}{canChange && !status.live ? 'no answers' : plural(day.response_count, 'answer')}
+                              {starred > 0 && <span style={{ color: WRAP_GOLD }}> · {starred} starred</span>}
+                              {needsStar && <span className="text-[#FCA46A]"> · star your favourites</span>}
+                            </p>
+                          </div>
+                          {!canChange && <ChevronRight className="h-4 w-4 shrink-0 text-[#5C5C6E]" />}
+                        </Link>
+                        {canChange && (
+                          <button
+                            type="button"
+                            disabled={reposting}
+                            onClick={() => (status.live ? openComposer(step.step, day.id) : repostDay(day))}
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-xs font-medium text-[#E6E6EC] hover:border-[#F5C451]/40 disabled:opacity-50"
+                          >
+                            {reposting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : status.live ? <PenLine className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}
+                            {status.live ? 'Edit' : 'Post again'}
+                          </button>
+                        )}
+                      </div>
                     )
                   }
 
@@ -329,7 +381,7 @@ export default function WrapPage() {
                       {launchOpen ? (
                         <button
                           type="button"
-                          onClick={() => setActiveStep(step.step)}
+                          onClick={() => openComposer(step.step)}
                           className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium ${isNext ? `bg-gradient-to-r text-white ${WRAP_BUTTON_GRADIENT}` : 'border border-white/15 text-[#E6E6EC] hover:border-[#F5C451]/40'}`}
                         >
                           {isNext ? 'Post' : <><PenLine className="h-3.5 w-3.5" /> Edit</>}
