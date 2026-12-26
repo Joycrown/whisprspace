@@ -9,7 +9,6 @@ import {
   markConversationRead,
   markConversationReadWithReceipts,
   getOrCreateConversation,
-  createOneTimeConversation,
   DirectMessage,
   DMMessageType,
 } from '@/lib/messaging/messaging-service'
@@ -342,28 +341,3 @@ export function useGetOrCreateConversationMutation() {
   })
 }
 
-/**
- * Hook for creating a one-time message conversation
- */
-export function useCreateOneTimeConversationMutation() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async (recipientId: string) => {
-      const result = await createOneTimeConversation(recipientId)
-      
-      if (result.error || !result.data) {
-        throw new Error(result.error || 'Failed to create one-time conversation')
-      }
-      
-      return result.data
-    },
-    
-    onSuccess: () => {
-      // Invalidate conversations list
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.conversations.lists(),
-      })
-    },
-  })
-}

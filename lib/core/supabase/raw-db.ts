@@ -149,10 +149,11 @@ export async function count(
 export async function insert<T = any>(
   table: string,
   data: any | any[],
-  options: { returning?: boolean } = {}
+  options: { returning?: boolean; select?: string } = {}
 ): Promise<DbResponse<T>> {
   try {
-    const url = `${SUPABASE_URL}/rest/v1/${table}`;
+    const queryString = buildQueryString({ select: options.select });
+    const url = `${SUPABASE_URL}/rest/v1/${table}${queryString ? `?${queryString}` : ''}`;
     const headers = await getHeaders();
 
     if (options.returning !== false) {

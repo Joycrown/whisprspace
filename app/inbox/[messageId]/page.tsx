@@ -99,6 +99,7 @@ export default function ConversationPage() {
   // neutral anonymous id, then a generic label.
   const otherDisplayName =
     otherUser?.user?.username || otherUser?.user?.anonymousId || 'Anonymous User';
+  const viewerSide = conversation?.viewerSide ?? null;
 
   // "Turn into discussion" — same handoff as the one-off MessageModal: prefill the
   // create form with the first 3 messages and carry the conversationId so its
@@ -168,7 +169,7 @@ export default function ConversationPage() {
       void markConversationReadWithReceipts(conversationId)
         .then((result) => {
           if (result.success) {
-            // Invalidate conversation list and unread counts to keep UI in sync
+            typingChannelRef.current?.broadcast('read', { side: viewerSide });
             queryClient.invalidateQueries({ queryKey: queryKeys.conversations.lists() });
             queryClient.invalidateQueries({ queryKey: queryKeys.conversations.unreadCount() });
             return;
@@ -205,7 +206,7 @@ export default function ConversationPage() {
           deliverySyncInFlightRef.current = false;
         });
     }
-  }, [conversationId, orderedMessages, session.user]);
+  }, [conversationId, orderedMessages, queryClient, session.user, viewerSide]);
 
   useEffect(() => {
     syncIncomingReceiptState();
@@ -234,28 +235,31 @@ export default function ConversationPage() {
   }, [conversationId, session.user, syncIncomingReceiptState]);
 
   const sessionUserId = session.user?.id;
-  const otherParticipantId = otherUser?.user?.id || otherUser?.userId;
 
   useEffect(() => {
-    if (!sessionUserId || !conversationId) return;
+    if (!sessionUserId || !conversationId || !viewerSide) return;
 
+    const otherKey = `side-${viewerSide === 1 ? 2 : 1}`;
     const channel = rawRealtime.createChannel({
       channelName: `realtime:dm:${conversationId}`,
-      config: { presence: { key: sessionUserId } },
+      config: { presence: { key: `side-${viewerSide}` } },
       onBroadcast: (payload) => {
-        if (payload?.event !== 'typing') return;
-        const typingPayload = payload?.payload || {};
-        if (typingPayload.userId === sessionUserId) return;
-        setIsOtherTyping(Boolean(typingPayload.isTyping));
+        const details = payload?.payload || {};
+        if (!details.side || details.side === viewerSide) return;
+        if (payload.event === 'typing') setIsOtherTyping(Boolean(details.isTyping));
+        if (payload.event === 'read') {
+          queryClient.invalidateQueries({ queryKey: queryKeys.conversations.messages(conversationId) });
+          queryClient.invalidateQueries({ queryKey: queryKeys.conversations.detail(conversationId) });
+        }
       },
       onPresenceSync: (payload) => {
-        if (!payload || !otherParticipantId) return;
+        if (!payload) return;
         if (payload.joins || payload.leaves) {
-          if (payload.joins?.[otherParticipantId]) setIsOtherOnline(true);
-          if (payload.leaves?.[otherParticipantId]) setIsOtherOnline(false);
+          if (payload.joins?.[otherKey]) setIsOtherOnline(true);
+          if (payload.leaves?.[otherKey]) setIsOtherOnline(false);
           return;
         }
-        setIsOtherOnline(Boolean(payload?.[otherParticipantId]?.length));
+        setIsOtherOnline(Boolean(payload?.[otherKey]?.length));
       },
     });
 
@@ -270,7 +274,7 @@ export default function ConversationPage() {
       });
 
     return () => {
-      channel.broadcast('typing', { userId: sessionUserId, isTyping: false });
+      channel.broadcast('typing', { side: viewerSide, isTyping: false });
       if (typingTimeoutRef.current) {
         clearTimeout(typingTimeoutRef.current);
       }
@@ -278,7 +282,7 @@ export default function ConversationPage() {
       typingChannelRef.current = null;
       presenceChannelRef.current = null;
     };
-  }, [conversationId, sessionUserId, otherParticipantId]);
+  }, [conversationId, queryClient, sessionUserId, viewerSide]);
 
   const handleSend = async () => {
     const trimmedContent = messageText.trim();
@@ -286,7 +290,7 @@ export default function ConversationPage() {
 
     if (typingChannelRef.current && session.user) {
       typingChannelRef.current.broadcast('typing', {
-        userId: session.user.id,
+        side: viewerSide,
         isTyping: false,
       });
     }
@@ -347,7 +351,7 @@ export default function ConversationPage() {
 
     if (!value.trim()) {
       typingChannelRef.current.broadcast('typing', {
-        userId: session.user.id,
+        side: viewerSide,
         isTyping: false,
       });
       if (typingTimeoutRef.current) {
@@ -357,7 +361,7 @@ export default function ConversationPage() {
     }
 
     typingChannelRef.current.broadcast('typing', {
-      userId: session.user.id,
+      side: viewerSide,
       isTyping: true,
     });
 
@@ -367,7 +371,7 @@ export default function ConversationPage() {
 
     typingTimeoutRef.current = setTimeout(() => {
       typingChannelRef.current?.broadcast('typing', {
-        userId: session.user?.id,
+        side: viewerSide,
         isTyping: false,
       });
     }, 1200);
@@ -505,6 +509,11 @@ export default function ConversationPage() {
 
       {/* Messages */}
       <div className="flex-1 min-h-0 overflow-y-auto p-4">
+        {conversation.viewerAlias && (
+          <p className="mb-4 text-center text-xs text-gray-500">
+            Your name is hidden. They see you as {conversation.viewerAlias}.
+          </p>
+        )}
         {orderedMessages.length === 0 ? (
           <div className="flex items-center justify-center h-full text-gray-400">
             <p>No messages yet. Start the conversation!</p>
@@ -642,7 +651,7 @@ export default function ConversationPage() {
                 onFocus={syncIncomingReceiptState}
                 onBlur={() => {
                   typingChannelRef.current?.broadcast('typing', {
-                    userId: session.user?.id,
+                    side: viewerSide,
                     isTyping: false,
                   });
                 }}
