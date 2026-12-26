@@ -80,9 +80,6 @@ export function useConversationQuery(
   const directMessagesFilter = conversationId
     ? `conversation_id=eq.${conversationId}`
     : undefined
-  const participantsFilter = conversationId
-    ? `conversation_id=eq.${conversationId}`
-    : undefined
 
   useRealtimeSync({
     table: 'direct_messages',
@@ -113,42 +110,6 @@ export function useConversationQuery(
             ...old,
             lastMessageAt: createdAt,
             updatedAt: createdAt,
-          }
-        }
-      )
-    },
-  })
-
-  useRealtimeSync({
-    table: 'conversation_participants',
-    event: 'UPDATE',
-    queryKey: queryKeys.conversations.detail(conversationId || ''),
-    schema: 'public',
-    filter: participantsFilter,
-    invalidateQuery: false,
-    enabled: realtimeEnabled,
-    onPayload: (payload: unknown) => {
-      const realtimePayload = payload as RealtimePayload
-      const record = realtimePayload.new || realtimePayload.record
-      const recordConversationId = readStringField(record, ['conversation_id', 'conversationId'])
-      const recordUserId = readStringField(record, ['user_id', 'userId'])
-      const lastReadAt = readStringField(record, ['last_read_at', 'lastReadAt'])
-
-      if (!conversationId || recordConversationId !== conversationId || !recordUserId || !lastReadAt) {
-        return
-      }
-
-      queryClient.setQueryData(
-        queryKeys.conversations.detail(conversationId),
-        (old: Conversation | undefined) => {
-          if (!old?.participants) return old
-          return {
-            ...old,
-            participants: old.participants.map((participant) =>
-              participant.userId === recordUserId
-                ? { ...participant, lastReadAt }
-                : participant
-            ),
           }
         }
       )

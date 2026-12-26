@@ -15,7 +15,6 @@ export {
   useDeleteMessageMutation,
   useMarkConversationReadMutation,
   useGetOrCreateConversationMutation,
-  useCreateOneTimeConversationMutation,
 } from './hooks/useMessageMutations'
 
 // Re-export types and services for backward compatibility

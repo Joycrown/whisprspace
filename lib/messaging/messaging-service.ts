@@ -1,6 +1,5 @@
 import * as rawDb from '@/lib/core/supabase/raw-db'
 import * as rawAuth from '@/lib/core/supabase/raw-auth'
-import * as rawRealtime from '@/lib/core/supabase/raw-realtime'
 import { MESSAGE_CONFIG } from '@/lib/core/constants'
 import {
   sanitizeEnumValue,
@@ -28,6 +27,8 @@ export interface Conversation {
   type: 'direct' | 'one_time'
   /** Set once the conversation has been turned into a thread (one-time). Null/undefined = still convertible. */
   convertedThreadId?: string | null
+  viewerSide?: number | null
+  viewerAlias?: string | null
 }
 
 export interface ConversationParticipant {
@@ -155,45 +156,19 @@ const mapConversationSnapshot = (row: any): Conversation => {
     unreadCount,
     type: row.type || 'direct',
     convertedThreadId: row.converted_thread_id ?? null,
+    viewerSide: row.viewer_side ?? null,
+    viewerAlias: row.viewer_alias ?? null,
   }
 }
 
-const isDuplicateConversationParticipantError = (error: unknown) => {
-  if (!error) return false
-  const message =
-    error instanceof Error
-      ? error.message
-      : typeof error === 'object' && error !== null && 'message' in error
-        ? String((error as { message?: unknown }).message ?? '')
-        : String(error)
-  return (
-    message.includes('conversation_participants_pkey') &&
-    (message.includes('23505') || message.toLowerCase().includes('duplicate key'))
-  )
-}
-
-const getConversationUnreadCount = async (
-  conversationId: string,
-  userId: string,
-  lastReadAt?: string | null
-): Promise<number> => {
-  const filters: Record<string, string> = {
-    conversation_id: rawDb.filter.eq(conversationId),
-    is_deleted: rawDb.filter.eq(false),
-    sender_id: rawDb.filter.neq(userId),
-  }
-
-  if (lastReadAt) {
-    filters['created_at'] = rawDb.filter.gt(lastReadAt)
-  }
-
-  const { data, error } = await rawDb.select<any[]>('direct_messages', {
-    select: 'id',
-    filters,
-  })
-
-  if (error) throw error
-  return data?.length || 0
+export const resolveSenderId = (
+  conversation: Conversation | undefined,
+  senderSide: unknown,
+  viewerId: string | undefined
+): string | null => {
+  if (!conversation?.viewerSide || !viewerId || typeof senderSide !== 'number') return null
+  if (senderSide === conversation.viewerSide) return viewerId
+  return conversation.participants?.find((participant) => participant.userId !== viewerId)?.userId ?? null
 }
 
 /**
@@ -235,14 +210,6 @@ export const getOrCreateConversation = async (
     
     return { data: null, error: 'Function returned null ID' }
   } catch (error: any) {
-    if (isDuplicateConversationParticipantError(error)) {
-      // Recover from duplicate participant races by loading existing conversation.
-      const fallback = await findDirectConversationWithUser(safeOtherUserId)
-      if (fallback.data) {
-        return { data: fallback.data, error: null }
-      }
-    }
-
     console.error('Get or create conversation error:', error)
     return { data: null, error: error.message || 'Failed to get/create conversation' }
   }
@@ -455,121 +422,34 @@ export const fetchConversationById = async (
       return { data: null, error: 'Invalid conversation reference' }
     }
 
-    // Fetch conversation
-    const { data: conversationData, error: conversationError } = await rawDb.select<any>('conversations', {
-      filters: { 'id': rawDb.filter.eq(safeConversationId) },
-      single: true
-    }) as any;
+    const { data, error } = await rawDb.rpc<any[]>('get_conversation_snapshot', {
+      p_conversation_id: safeConversationId,
+    })
+    if (error) throw error
+    if (!data?.length) return { data: null, error: 'Conversation not found' }
 
-    if (conversationError) throw conversationError
-
-    const [participantsResponse, lastMessagesResponse] = await Promise.all([
-      rawDb.select<any[]>('conversation_participants', {
-        select: `
-          *,
-          user:users(id, anonymous_id, username, avatar_url, is_premium)
-        `.replace(/\s+/g, ''),
-        filters: { 'conversation_id': rawDb.filter.eq(safeConversationId) }
-      }),
-      rawDb.select<any[]>('direct_messages', {
-        select: `
-          *,
-          sender:users!direct_messages_sender_id_fkey(id, anonymous_id, avatar_url)
-        `.replace(/\s+/g, ''),
-        filters: {
-          'conversation_id': rawDb.filter.eq(safeConversationId),
-          'is_deleted': rawDb.filter.eq(false)
-        },
-        order: { column: 'created_at', ascending: false },
-        limit: 1
-      }),
-    ])
-
-    const { data: participants, error: participantsError } = participantsResponse
-    if (participantsError) throw participantsError
-
-    const { data: lastMessages, error: lastMessageError } = lastMessagesResponse
-    if (lastMessageError) throw lastMessageError
-
-    const lastMessage = lastMessages && lastMessages.length > 0 ? lastMessages[0] : null
-
-      const currentParticipant = (participants || []).find(
-        (participant: any) => participant.user_id === user.id
-      )
-      const lastReadAt = currentParticipant?.last_read_at || null
-      const unreadCount = await getConversationUnreadCount(safeConversationId, user.id, lastReadAt)
-
-      const conversation: Conversation = {
-        id: conversationData.id,
-        createdAt: conversationData.created_at,
-        updatedAt: conversationData.updated_at,
-        lastMessageAt: conversationData.last_message_at,
-        participants: (participants || []).map(mapParticipant),
-        lastMessage: lastMessage ? mapDirectMessage(lastMessage) : undefined,
-        unreadCount,
-        type: (conversationData as any).type || 'direct',
-        convertedThreadId: (conversationData as any).converted_thread_id ?? null,
-      }
-
-    return { data: conversation, error: null }
+    return { data: mapConversationSnapshot(data[0]), error: null }
   } catch (error: any) {
     console.error('Fetch conversation error:', error)
     return { data: null, error: error.message || 'Failed to fetch conversation' }
   }
 }
 
-/**
- * Create a ONE-TIME conversation explicitly
- */
-export const createOneTimeConversation = async (
-  recipientId: string
-): Promise<{ data: Conversation | null; error: string | null }> => {
+export const sendOneOffMessage = async (
+  recipientId: string,
+  content: string
+): Promise<{ error: string | null }> => {
   try {
-    const session = rawAuth.getSession();
-    const user = session?.user;
-
-    if (!user) {
-      return { data: null, error: 'User not authenticated' }
-    }
-
-    const safeRecipientId = sanitizeUuid(recipientId)
-    if (!safeRecipientId) {
-      return { data: null, error: 'Invalid recipient reference' }
-    }
-
-    if (user.id === safeRecipientId) {
-      return { data: null, error: 'You cannot send a one-off message to yourself' }
-    }
-
-    // Call RPC to create one-time conversation
-    const { data: conversationId, error: rpcError } = await rawDb.rpc<string>('create_one_time_conversation', {
-      sender_id: user.id,
-      recipient_id: safeRecipientId
-    });
-
-    if (rpcError) throw rpcError
-
-    // Fetch the full conversation details
-    const { data: conversationData, error: conversationError } = await rawDb.select<any>('conversations', {
-      filters: { 'id': rawDb.filter.eq(conversationId!) }, // conversationId should be valid if no rpcError
-      single: true
-    });
-
-    if (conversationError) throw conversationError
-
-    const conversation: Conversation = {
-      id: conversationData.id,
-      createdAt: conversationData.created_at,
-      updatedAt: conversationData.updated_at,
-      lastMessageAt: conversationData.last_message_at,
-      type: conversationData.type || 'one_time',
-      unreadCount: 0
-    }
-
-    return { data: conversation, error: null }
-  } catch (error: any) {
-    console.error('Create one-time conversation error:', error)
-    return { data: null, error: error.message || 'Failed to create conversation' }
+    const response = await fetch('/api/inbox/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipientId, content }),
+    })
+    if (response.ok) return { error: null }
+    const data = await response.json().catch(() => null)
+    return { error: data?.error || 'Failed to send message' }
+  } catch {
+    return { error: 'Failed to send message. Check your connection and try again.' }
   }
 }
 
@@ -600,20 +480,10 @@ export const fetchMessages = async (
         ? Math.floor(safeOffsetRaw)
         : undefined
 
-    const { data, error } = await rawDb.select<any[]>('direct_messages', {
-      select: `
-        *,
-        sender:users!direct_messages_sender_id_fkey(id, anonymous_id, avatar_url),
-        message_read_receipts(*),
-        message_delivery_receipts(*)
-      `.replace(/\s+/g, ''),
-      filters: { 
-        'conversation_id': rawDb.filter.eq(safeConversationId),
-        'is_deleted': rawDb.filter.eq(false)
-      },
-      order: { column: 'created_at', ascending: false },
-      limit: safeLimit,
-      offset: safeOffset
+    const { data, error } = await rawDb.rpc<any[]>('get_conversation_messages', {
+      p_conversation_id: safeConversationId,
+      p_limit: safeLimit ?? 200,
+      p_offset: safeOffset ?? 0,
     });
 
     if (error) throw error
@@ -667,7 +537,7 @@ export const sendMessage = async (
       content: safeContent,
       message_type: safeMessageType,
       attachment_url: safeAttachmentUrl,
-    }, { returning: true });
+    }, { select: 'id,conversation_id,content,message_type,attachment_url,is_edited,is_deleted,created_at,updated_at' });
 
     if (insertError) throw insertError
 
@@ -677,6 +547,7 @@ export const sendMessage = async (
     const now = inserted.created_at || new Date().toISOString()
     const mapped = mapDirectMessage({
       ...inserted,
+      sender_id: user.id,
       sender: {
         id: user.id,
         anonymous_id: user.anonymous_id ?? user.anonymousId ?? 'You',
@@ -726,7 +597,8 @@ export const editMessage = async (
             is_edited: true,
             updated_at: new Date().toISOString(),
         },
-        { 'id': rawDb.filter.eq(safeMessageId) }
+        { 'id': rawDb.filter.eq(safeMessageId) },
+        { returning: false }
     );
 
     if (error) throw error
@@ -756,7 +628,8 @@ export const deleteMessage = async (
             is_deleted: true,
             updated_at: new Date().toISOString(),
         },
-        { 'id': rawDb.filter.eq(safeMessageId) }
+        { 'id': rawDb.filter.eq(safeMessageId) },
+        { returning: false }
     );
 
     if (error) throw error
@@ -862,7 +735,7 @@ export const createReadReceipt = async (
     const { error } = await rawDb.insert('message_read_receipts', {
         message_id: safeMessageId,
         user_id: user.id,
-    });
+    }, { returning: false });
 
     if (error) {
       // Ignore duplicate errors (already read) might be handled by DB or rawDb error code check
@@ -972,7 +845,8 @@ export const toggleMuteConversation = async (
         { 
             'conversation_id': rawDb.filter.eq(safeConversationId),
             'user_id': rawDb.filter.eq(user.id)
-        }
+        },
+        { returning: false }
     );
 
     if (error) throw error
@@ -1008,64 +882,4 @@ export const getUnreadCount = async (): Promise<{ count: number; error: string |
     return { count: 0, error: error?.message || 'Failed to get unread count' }
   }
 }
-
-/**
- * Subscribe to new messages in a conversation
- */
-export const subscribeToMessages = (
-  conversationId: string,
-  callback: (message: DirectMessage) => void
-) => {
-  const safeConversationId = sanitizeUuid(conversationId)
-  if (!safeConversationId) {
-    return {
-      unsubscribe: () => {},
-    }
-  }
-
-  const channel = rawRealtime.createChannel({
-      channelName: `realtime:messages:${safeConversationId}`,
-      config: {
-          postgres_changes: [{
-              event: 'INSERT',
-              schema: 'public',
-              table: 'direct_messages',
-              filter: `conversation_id=eq.${safeConversationId}`
-          }]
-      },
-      onPostgresChange: async (change) => {
-          if (change.type === 'INSERT' && change.record) {
-              const msgId = change.record.id;
-              // Fetch full message with sender details
-              const { data } = await rawDb.select<any>('direct_messages', {
-                  select: `
-                    *,
-                    sender:users!direct_messages_sender_id_fkey(id, anonymous_id, avatar_url),
-                    message_read_receipts(*),
-                    message_delivery_receipts(*)
-                  `.replace(/\s+/g, ''),
-                  filters: { 'id': rawDb.filter.eq(msgId) },
-                  single: true
-              });
-
-                if (data) {
-                    callback(mapDirectMessage(data))
-                }
-            }
-        }
-    });
-
-  // Best-effort realtime — a join timeout must not surface as an unhandled
-  // rejection. The socket auto-rejoins in the background.
-  channel.subscribe().catch((err) => {
-    console.warn('[Messaging] channel subscribe failed (non-fatal):', err);
-  });
-
-  return {
-    unsubscribe: () => {
-      channel.unsubscribe()
-    },
-  }
-}
-
 
