@@ -3,9 +3,8 @@
 import { use, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Send, MessageCircle, Zap } from 'lucide-react';
-import { createOneTimeConversation, getOrCreateConversation, sendMessage } from '@/lib/messaging';
+import { getOrCreateConversation, sendMessage, sendOneOffMessage } from '@/lib/messaging';
 import { useUserStore } from '@/store/userStore';
-import * as rawAuth from '@/lib/core/supabase/raw-auth';
 import { buildInboxPath } from '@/lib/inbox/inbox-url';
 
 interface PageProps {
@@ -60,49 +59,32 @@ export default function DMPage({ params }: PageProps) {
     setErrorMessage(null);
 
     try {
-      if (!session?.user) {
-        const { error: authError } = await rawAuth.signInAnonymously({ requireLegalConsent: false });
-        if (authError) {
-          throw new Error(authError.message || 'Failed to create anonymous session');
-        }
-      }
-
-      let conversationId: string | null = null;
       if (mode === 'one-time') {
-        const { data: otConversation, error: otError } = await createOneTimeConversation(userId);
-        if (otError || !otConversation) {
-          setErrorMessage(otError || 'Failed to send one-time message');
-          setIsSending(false);
+        const { error: sendError } = await sendOneOffMessage(userId, message.trim());
+        setIsSending(false);
+        if (sendError) {
+          setErrorMessage(sendError);
           return;
         }
-        conversationId = otConversation.id;
-      } else {
-        const { data: conversation, error: convError } = await getOrCreateConversation(userId);
-        if (convError || !conversation) {
-          setErrorMessage(convError || 'Failed to create conversation');
-          setIsSending(false);
-          return;
-        }
-        conversationId = conversation.id;
+        setShowSuccess(true);
+        setMessage('');
+        return;
       }
 
-      // Send message
-      const { error: msgError } = await sendMessage(conversationId, message, 'text');
-      
-      if (msgError) {
-        setErrorMessage(msgError);
+      const { data: conversation, error: convError } = await getOrCreateConversation(userId);
+      if (convError || !conversation) {
+        setErrorMessage(convError || 'Failed to create conversation');
         setIsSending(false);
         return;
       }
 
-      if (mode === 'conversation') {
-        setIsSending(false);
-        router.push(`/inbox/${conversationId}`);
-      } else {
-        setShowSuccess(true);
-        setMessage('');
-        setIsSending(false);
+      const { error: msgError } = await sendMessage(conversation.id, message, 'text');
+      setIsSending(false);
+      if (msgError) {
+        setErrorMessage(msgError);
+        return;
       }
+      router.push(`/inbox/${conversation.id}`);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Failed to send message';
       setErrorMessage(message);

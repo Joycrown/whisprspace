@@ -8,33 +8,36 @@ import { sanitizeMultilineInput, sanitizeUuid } from '@/lib/security/input-sanit
 
 const SENDER_TOKEN_TTL_DAYS = 90
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000
-const RATE_LIMIT_MAX = 3
-const IP_RATE_LIMIT_MAX = 20
+const MAX_PER_DEVICE_PER_ASK = 3
+const MAX_PER_IP_PER_ASK = 60
+const MAX_PER_IP = 200
 
 async function isRateLimited(promptId: string, senderTokenHash: string, ipHash: string, ipKnown: boolean) {
   const windowStart = new Date(Date.now() - RATE_LIMIT_WINDOW_MS).toISOString()
-  const [perAsk, perIp] = await Promise.all([
+  const recentAnswers = () =>
     supabaseAdmin
       .from('prompt_responses')
       .select('id', { count: 'exact', head: true })
-      .eq('prompt_id', promptId)
       .gte('created_at', windowStart)
-      .or(`sender_token_hash.eq.${senderTokenHash},ip_hash.eq.${ipHash}`),
-    ipKnown
-      ? supabaseAdmin
-          .from('prompt_responses')
-          .select('id', { count: 'exact', head: true })
-          .eq('ip_hash', ipHash)
-          .gte('created_at', windowStart)
-      : Promise.resolve({ count: 0, error: null }),
+  const noIp = Promise.resolve({ count: 0, error: null })
+
+  const [device, ipAsk, ipTotal] = await Promise.all([
+    recentAnswers().eq('prompt_id', promptId).eq('sender_token_hash', senderTokenHash),
+    ipKnown ? recentAnswers().eq('prompt_id', promptId).eq('ip_hash', ipHash) : noIp,
+    ipKnown ? recentAnswers().eq('ip_hash', ipHash) : noIp,
   ])
 
-  if (perAsk.error || perIp.error) {
-    console.error('[PromptResponse] Rate limit check failed:', perAsk.error?.message || perIp.error?.message)
+  const error = device.error || ipAsk.error || ipTotal.error
+  if (error) {
+    console.error('[PromptResponse] Rate limit check failed:', error.message)
     return false
   }
 
-  return (perAsk.count ?? 0) >= RATE_LIMIT_MAX || (perIp.count ?? 0) >= IP_RATE_LIMIT_MAX
+  return (
+    (device.count ?? 0) >= MAX_PER_DEVICE_PER_ASK ||
+    (ipAsk.count ?? 0) >= MAX_PER_IP_PER_ASK ||
+    (ipTotal.count ?? 0) >= MAX_PER_IP
+  )
 }
 
 export async function POST(

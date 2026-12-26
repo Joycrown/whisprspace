@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { Send, MessageSquare, Zap, AlertCircle } from 'lucide-react';
 // import { supabase } from '@/lib/core/supabase/client'; // REMOVED
 import * as rawAuth from '@/lib/core/supabase/raw-auth';
-import { getOrCreateConversation, sendMessage, createOneTimeConversation } from '@/lib/messaging/messaging-service';
+import { getOrCreateConversation, sendMessage, sendOneOffMessage } from '@/lib/messaging/messaging-service';
 import SignupPromptModal from '@/components/auth/SignupPromptModal';
 import { useRouter } from 'next/navigation';
 
@@ -33,52 +33,27 @@ const MessageForm: React.FC<MessageFormProps> = ({ recipientId, recipientName })
       const session = rawAuth.getSession();
       const user = session?.user;
 
-      // Case 1: Start Conversation (Requires Auth)
-      if (mode === 'conversation') {
-        if (!user || user.is_anonymous) {
-          // Trigger auth modal
-          setShowSignupModal(true);
-          setIsSending(false);
-          return;
-        }
-      }
-
-      // Case 2: One-time Message (Anonymous allowed)
-      // If not logged in, sign in anonymously first
-      if (!user) {
-        const { error: authError } = await rawAuth.signInAnonymously({ requireLegalConsent: false });
-        if (authError) throw new Error('Failed to establish anonymous session: ' + authError.message);
-      }
-
-      // Identify conversation ID
-      let conversationId: string;
-
       if (mode === 'one-time') {
-        // Create a dedicated one-time conversation
-        const { data: otData, error: otError } = await createOneTimeConversation(recipientId);
-        if (otError || !otData) throw new Error(otError || 'Failed to send one-time message');
-        conversationId = otData.id;
-      } else {
-        // Get or create persistent conversation
-        const { data: conversationData, error: convError } = await getOrCreateConversation(recipientId);
-        if (convError || !conversationData) throw new Error(convError || 'Failed to start conversation');
-        conversationId = conversationData.id;
+        const { error: sendError } = await sendOneOffMessage(recipientId, message.trim());
+        if (sendError) throw new Error(sendError);
+        setSuccess('Message sent successfully!');
+        setMessage('');
+        return;
       }
 
-      // Send message
-      const { error: sendError } = await sendMessage(conversationId, message);
-
-      if (sendError) {
-        throw new Error(sendError);
+      if (!user || user.is_anonymous) {
+        setShowSignupModal(true);
+        return;
       }
 
-      setSuccess(mode === 'conversation' ? 'Conversation started!' : 'Message sent successfully!');
+      const { data: conversationData, error: convError } = await getOrCreateConversation(recipientId);
+      if (convError || !conversationData) throw new Error(convError || 'Failed to start conversation');
+      const { error: sendError } = await sendMessage(conversationData.id, message);
+      if (sendError) throw new Error(sendError);
+
+      setSuccess('Conversation started!');
       setMessage('');
-
-      // Redirect if conversation started
-      if (mode === 'conversation') {
-        setTimeout(() => router.push('/inbox'), 1500);
-      }
+      setTimeout(() => router.push('/inbox'), 1500);
 
     } catch (err: unknown) {
       console.error('Message failed:', err);

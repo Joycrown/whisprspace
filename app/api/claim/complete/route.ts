@@ -229,7 +229,7 @@ export async function POST(req: NextRequest) {
       .from('direct_messages')
       .select('id', { count: 'exact', head: true })
       .in('conversation_id', convIds)
-      .neq('sender_id', userId)
+      .or(`sender_id.is.null,sender_id.neq.${userId}`)
     messageCount = count ?? 0
   }
 

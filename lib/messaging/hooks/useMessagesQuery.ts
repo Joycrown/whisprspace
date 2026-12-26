@@ -3,8 +3,9 @@
 import { useCallback } from 'react'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/react-query/queryKeys'
-import { fetchMessages, DirectMessage } from '@/lib/messaging/messaging-service'
+import { fetchMessages, resolveSenderId, Conversation, DirectMessage } from '@/lib/messaging/messaging-service'
 import { useRealtimeSync } from '@/lib/react-query/realtime'
+import { useUserStore } from '@/store/userStore'
 
 /**
  * React Query infinite query hook for conversation messages
@@ -48,14 +49,14 @@ const readStringField = (
   return undefined
 }
 
-const mapRealtimeMessage = (row: Record<string, unknown>): DirectMessage => {
+const mapRealtimeMessage = (row: Record<string, unknown>, senderId: string): DirectMessage => {
   const now = new Date().toISOString()
   const messageType = readStringField(row, ['message_type', 'messageType'])
 
   const mapped: DirectMessage = {
     id: readStringField(row, ['id']) || '',
     conversationId: readStringField(row, ['conversation_id', 'conversationId']) || '',
-    senderId: readStringField(row, ['sender_id', 'senderId']) || '',
+    senderId,
     content: readStringField(row, ['content']) || '',
     messageType: (
       messageType === 'text' ||
@@ -166,79 +167,12 @@ const removeMessageFromCache = (
   }
 }
 
-const addReadReceiptToCache = (
-  old: InfiniteMessagesCache | undefined,
-  receipt: { messageId: string; userId: string; readAt: string }
-): InfiniteMessagesCache | undefined => {
-  if (!old?.pages) return old
-
-  let changed = false
-  const nextPages = old.pages.map((page) => {
-    const nextMessages = (page.messages || []).map((message) => {
-      if (message.id !== receipt.messageId) return message
-
-      changed = true
-      const existing = message.readReceipts || []
-      const withoutCurrentUser = existing.filter((entry) => entry.userId !== receipt.userId)
-      return {
-        ...message,
-        readReceipts: [
-          ...withoutCurrentUser,
-          {
-            messageId: receipt.messageId,
-            userId: receipt.userId,
-            readAt: receipt.readAt,
-          },
-        ],
-      }
-    })
-
-    return { ...page, messages: nextMessages }
-  })
-
-  if (!changed) return old
-  return { ...old, pages: nextPages }
-}
-
-const addDeliveryReceiptToCache = (
-  old: InfiniteMessagesCache | undefined,
-  receipt: { messageId: string; userId: string; deliveredAt: string }
-): InfiniteMessagesCache | undefined => {
-  if (!old?.pages) return old
-
-  let changed = false
-  const nextPages = old.pages.map((page) => {
-    const nextMessages = (page.messages || []).map((message) => {
-      if (message.id !== receipt.messageId) return message
-
-      changed = true
-      const existing = message.deliveryReceipts || []
-      const withoutCurrentUser = existing.filter((entry) => entry.userId !== receipt.userId)
-      return {
-        ...message,
-        deliveryReceipts: [
-          ...withoutCurrentUser,
-          {
-            messageId: receipt.messageId,
-            userId: receipt.userId,
-            deliveredAt: receipt.deliveredAt,
-          },
-        ],
-      }
-    })
-
-    return { ...page, messages: nextMessages }
-  })
-
-  if (!changed) return old
-  return { ...old, pages: nextPages }
-}
-
 export function useMessagesQuery(
   conversationId: string | undefined,
   options: UseMessagesQueryOptions = {}
 ) {
   const queryClient = useQueryClient()
+  const viewerId = useUserStore((state) => state.session.user?.id)
   const {
     limit = 50,
     enableRealtime = true,
@@ -301,16 +235,19 @@ export function useMessagesQuery(
       return
     }
 
-    if (eventType === 'INSERT' && record && recordId) {
+    if ((eventType === 'INSERT' || eventType === 'UPDATE') && record && recordId && conversationId) {
+      const conversation =
+        queryClient.getQueryData<Conversation>(queryKeys.conversations.detail(conversationId)) ??
+        queryClient
+          .getQueryData<Conversation[]>(queryKeys.conversations.lists())
+          ?.find((item) => item.id === conversationId)
+      const senderId = resolveSenderId(conversation, record['sender_side'], viewerId)
+      if (!senderId || typeof record['content'] !== 'string') {
+        queryClient.invalidateQueries({ queryKey: messagesQueryKey })
+        return
+      }
       queryClient.setQueryData(messagesQueryKey, (old: InfiniteMessagesCache | undefined) =>
-        upsertMessageInCache(old, mapRealtimeMessage(record), true)
-      )
-      return
-    }
-
-    if (eventType === 'UPDATE' && record && recordId) {
-      queryClient.setQueryData(messagesQueryKey, (old: InfiniteMessagesCache | undefined) =>
-        upsertMessageInCache(old, mapRealtimeMessage(record), false)
+        upsertMessageInCache(old, mapRealtimeMessage(record, senderId), eventType === 'INSERT')
       )
       return
     }
@@ -323,7 +260,7 @@ export function useMessagesQuery(
         removeMessageFromCache(old, messageId)
       )
     }
-  }, [belongsToConversation, messagesQueryKey, queryClient])
+  }, [belongsToConversation, conversationId, messagesQueryKey, queryClient, viewerId])
 
   useRealtimeSync({
     table: 'direct_messages',
@@ -334,39 +271,6 @@ export function useMessagesQuery(
     invalidateQuery: false,
     enabled: realtimeEnabled,
     onPayload: handleMessageRealtimePayload,
-  })
-
-  const handleParticipantReadPayload = useCallback((payload: unknown) => {
-    const realtimePayload = payload as RealtimePayload
-    const record = realtimePayload.new || realtimePayload.record
-    if (!belongsToConversation(record)) return
-    const readerId = readStringField(record, ['user_id', 'userId'])
-    const lastReadAt = readStringField(record, ['last_read_at', 'lastReadAt'])
-    if (!readerId || !lastReadAt) return
-
-    queryClient.setQueryData(messagesQueryKey, (old: InfiniteMessagesCache | undefined) => {
-      if (!old?.pages) return old
-      let next: InfiniteMessagesCache = old
-      for (const page of old.pages) {
-        for (const message of page.messages || []) {
-          if (message.senderId === readerId || message.createdAt > lastReadAt) continue
-          if (message.readReceipts?.some((receipt) => receipt.userId === readerId)) continue
-          next = addReadReceiptToCache(next, { messageId: message.id, userId: readerId, readAt: lastReadAt }) ?? next
-        }
-      }
-      return next
-    })
-  }, [belongsToConversation, messagesQueryKey, queryClient])
-
-  useRealtimeSync({
-    table: 'conversation_participants',
-    event: 'UPDATE',
-    queryKey: messagesQueryKey,
-    schema: 'public',
-    filter: conversationId ? `conversation_id=eq.${conversationId}` : undefined,
-    invalidateQuery: false,
-    enabled: realtimeEnabled && Boolean(conversationId),
-    onPayload: handleParticipantReadPayload,
   })
 
   // Flatten all pages into single array

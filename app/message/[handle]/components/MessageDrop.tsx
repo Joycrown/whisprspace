@@ -6,7 +6,7 @@ import { detectSource, track } from '@/lib/analytics/track';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MessageSquare, Send, ShieldCheck, Zap, AlertCircle } from 'lucide-react';
 import * as rawAuth from '@/lib/core/supabase/raw-auth';
-import { getOrCreateConversation, sendMessage } from '@/lib/messaging/messaging-service';
+import { getOrCreateConversation, sendMessage, sendOneOffMessage } from '@/lib/messaging/messaging-service';
 import SignupPromptModal from '@/components/auth/SignupPromptModal';
 
 type MessageMode = 'one-time' | 'conversation';
@@ -80,20 +80,8 @@ const MessageDrop = ({ recipientId, recipientName }: MessageDropProps) => {
         return;
       }
 
-      const res = await fetch('/api/inbox/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          recipientId,
-          content: trimmed,
-          senderUserId: user?.id ?? null,
-        }),
-      });
-
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data?.error || 'Failed to send message');
-      }
+      const { error: sendError } = await sendOneOffMessage(recipientId, trimmed);
+      if (sendError) throw new Error(sendError);
 
       track('message_sent', { feature: 'inbox', mode: 'one_off', sender_tier: user ? (user.is_anonymous ? 'guest' : 'registered') : 'visitor' });
       setMessage('');
