@@ -157,7 +157,7 @@ export default function ConversationPage() {
     if (!session.user || !conversationId) return;
 
     const unreadIncoming = orderedMessages.filter((msg) => {
-      if (msg.senderId === session.user?.id) return false;
+      if (msg.isDeleted || msg.senderId === session.user?.id) return false;
       if (syncedReadReceiptMessageIdsRef.current.has(msg.id)) return false;
       return !msg.readReceipts?.some((receipt) => receipt.userId === session.user?.id);
     });
@@ -185,7 +185,7 @@ export default function ConversationPage() {
     }
 
     const undeliveredIncoming = orderedMessages.filter((msg) => {
-      if (msg.senderId === session.user?.id) return false;
+      if (msg.isDeleted || msg.senderId === session.user?.id) return false;
       if (syncedDeliveryMessageIdsRef.current.has(msg.id)) return false;
       return !msg.deliveryReceipts?.some((receipt) => receipt.userId === session.user?.id);
     });
@@ -731,7 +731,11 @@ export default function ConversationPage() {
         description="This will permanently delete your message. The other person will see 'Message deleted' in its place."
         isDeleting={deleteMessageMutation.isPending}
         onConfirm={() => {
-          if (deleteModalMessageId) deleteMessageMutation.mutate(deleteModalMessageId);
+          if (deleteModalMessageId) {
+            deleteMessageMutation.mutate(deleteModalMessageId, {
+              onError: () => toast.error('Could not delete message', 'Please try again.'),
+            });
+          }
           setDeleteModalMessageId(null);
         }}
         onCancel={() => setDeleteModalMessageId(null)}
