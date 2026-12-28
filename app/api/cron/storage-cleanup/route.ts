@@ -5,9 +5,12 @@ export const runtime = 'nodejs'
 export const maxDuration = 60
 
 const BUCKET = 'thread-attachments'
-const LIST_LIMIT = 1000
+const PAGE_SIZE = 1000
+const LOOKUP_CHUNK = 100
 const DELETE_CHUNK = 100
-const TIME_BUDGET_MS = 50_000
+const TIME_BUDGET_MS = 45_000
+const MIN_FILE_AGE_MS = 24 * 60 * 60 * 1000
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const supabaseAdmin = createSupabaseAdminClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -15,19 +18,76 @@ const supabaseAdmin = createSupabaseAdminClient(
   { auth: { persistSession: false, autoRefreshToken: false } }
 )
 
-const listFolder = async (prefix: string) => {
-  const { data, error } = await supabaseAdmin.storage
-    .from(BUCKET)
-    .list(prefix, { limit: LIST_LIMIT })
+const listEntries = async (prefix: string) => {
+  const entries: { id: string | null; name: string; created_at: string | null }[] = []
 
-  if (error) {
-    console.error(`Failed to list ${prefix}:`, error.message)
-    return []
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const { data, error } = await supabaseAdmin.storage
+      .from(BUCKET)
+      .list(prefix, { limit: PAGE_SIZE, offset, sortBy: { column: 'name', order: 'asc' } })
+
+    if (error) throw new Error(`Failed to list ${prefix}: ${error.message}`)
+    entries.push(...(data || []))
+    if (!data || data.length < PAGE_SIZE) return entries
+  }
+}
+
+const listParentIds = async (prefix: string) =>
+  (await listEntries(prefix))
+    .filter((entry) => entry.id === null && UUID_PATTERN.test(entry.name))
+    .map((entry) => entry.name)
+
+const listOldFiles = async (folder: string) =>
+  (await listEntries(folder)).filter(
+    (entry) =>
+      entry.id !== null &&
+      entry.created_at !== null &&
+      Date.now() - new Date(entry.created_at).getTime() > MIN_FILE_AGE_MS
+  )
+
+const findLiveIds = async (table: 'threads' | 'conversations', ids: string[]) => {
+  const live = new Set<string>()
+
+  for (let i = 0; i < ids.length; i += LOOKUP_CHUNK) {
+    const { data, error } = await supabaseAdmin
+      .from(table)
+      .select('id')
+      .in('id', ids.slice(i, i + LOOKUP_CHUNK))
+
+    if (error || !data) throw new Error(`Failed to look up ${table}: ${error?.message}`)
+    data.forEach((row) => live.add(row.id))
   }
 
-  return (data || [])
-    .filter((entry) => entry.id !== null)
-    .map((entry) => `${prefix}/${entry.name}`)
+  return live
+}
+
+const isAttachmentInUse = async (conversationId: string, fileName: string) => {
+  const { count, error } = await supabaseAdmin
+    .from('direct_messages')
+    .select('id', { count: 'exact', head: true })
+    .eq('conversation_id', conversationId)
+    .like('attachment_url', `%${fileName}%`)
+
+  if (error || count === null) {
+    throw new Error(`Failed to look up attachment: ${error?.message}`)
+  }
+
+  return count > 0
+}
+
+const removeFiles = async (paths: string[]) => {
+  let removed = 0
+
+  for (let i = 0; i < paths.length; i += DELETE_CHUNK) {
+    const { data, error } = await supabaseAdmin.storage
+      .from(BUCKET)
+      .remove(paths.slice(i, i + DELETE_CHUNK))
+
+    if (error) throw new Error(`Failed to remove files: ${error.message}`)
+    removed += data?.length ?? 0
+  }
+
+  return removed
 }
 
 export async function GET(request: NextRequest) {
@@ -40,75 +100,87 @@ export async function GET(request: NextRequest) {
   }
 
   const startedAt = Date.now()
+  const isOutOfTime = () => Date.now() - startedAt > TIME_BUDGET_MS
 
-  const [threadFolders, dmFolders] = await Promise.all([
-    listFolder('messages'),
-    listFolder('direct-messages'),
-  ])
+  let threadIds: string[]
+  let conversationIds: string[]
+  let liveThreadIds: Set<string>
+  let liveConversationIds: Set<string>
 
-  const threadIds = threadFolders.map((p) => p.split('/')[1]).filter(Boolean)
-  const conversationIds = dmFolders.map((p) => p.split('/')[1]).filter(Boolean)
-
-  const [liveThreads, liveConversations] = await Promise.all([
-    threadIds.length
-      ? supabaseAdmin.from('threads').select('id').in('id', threadIds)
-      : Promise.resolve({ data: [], error: null }),
-    conversationIds.length
-      ? supabaseAdmin.from('conversations').select('id').in('id', conversationIds)
-      : Promise.resolve({ data: [], error: null }),
-  ])
-
-  if (liveThreads.error || liveConversations.error) {
-    console.error(
-      'Storage cleanup aborted; parent lookup failed:',
-      liveThreads.error?.message || liveConversations.error?.message
-    )
-    return NextResponse.json({ error: 'Parent lookup failed' }, { status: 500 })
+  try {
+    ;[threadIds, conversationIds] = await Promise.all([
+      listParentIds('messages'),
+      listParentIds('direct-messages'),
+    ])
+    ;[liveThreadIds, liveConversationIds] = await Promise.all([
+      findLiveIds('threads', threadIds),
+      findLiveIds('conversations', conversationIds),
+    ])
+  } catch (error) {
+    console.error('Storage cleanup aborted:', error)
+    return NextResponse.json({ error: 'Lookup failed' }, { status: 500 })
   }
 
-  const liveThreadIds = new Set((liveThreads.data || []).map((r) => r.id))
-  const liveConversationIds = new Set(
-    (liveConversations.data || []).map((r) => r.id)
-  )
-
   const orphanFolders = [
-    ...threadFolders.filter((p) => !liveThreadIds.has(p.split('/')[1])),
-    ...dmFolders.filter((p) => !liveConversationIds.has(p.split('/')[1])),
+    ...threadIds.filter((id) => !liveThreadIds.has(id)).map((id) => `messages/${id}`),
+    ...conversationIds
+      .filter((id) => !liveConversationIds.has(id))
+      .map((id) => `direct-messages/${id}`),
   ]
 
   let filesRemoved = 0
-  let foldersCleared = 0
+  let failures = 0
   let timedOut = false
 
   for (const folder of orphanFolders) {
-    if (Date.now() - startedAt > TIME_BUDGET_MS) {
+    if (isOutOfTime()) {
       timedOut = true
       break
     }
 
-    const files = await listFolder(folder)
-    if (files.length === 0) continue
-
-    for (let i = 0; i < files.length; i += DELETE_CHUNK) {
-      const chunk = files.slice(i, i + DELETE_CHUNK)
-      const { error } = await supabaseAdmin.storage.from(BUCKET).remove(chunk)
-
-      if (error) {
-        console.error(`Failed to remove files in ${folder}:`, error.message)
-        continue
-      }
-
-      filesRemoved += chunk.length
+    try {
+      const files = await listOldFiles(folder)
+      filesRemoved += await removeFiles(files.map((file) => `${folder}/${file.name}`))
+    } catch (error) {
+      failures += 1
+      console.error(`Storage cleanup failed for ${folder}:`, error)
     }
-
-    foldersCleared += 1
   }
 
-  return NextResponse.json({
-    scannedFolders: threadFolders.length + dmFolders.length,
-    orphanFolders: orphanFolders.length,
-    foldersCleared,
-    filesRemoved,
-    timedOut,
-  })
+  for (const conversationId of conversationIds) {
+    if (!liveConversationIds.has(conversationId)) continue
+    if (isOutOfTime()) {
+      timedOut = true
+      break
+    }
+
+    const folder = `direct-messages/${conversationId}`
+    try {
+      const unused: string[] = []
+      for (const file of await listOldFiles(folder)) {
+        if (isOutOfTime()) {
+          timedOut = true
+          break
+        }
+        if (!(await isAttachmentInUse(conversationId, file.name))) {
+          unused.push(`${folder}/${file.name}`)
+        }
+      }
+      filesRemoved += await removeFiles(unused)
+    } catch (error) {
+      failures += 1
+      console.error(`Storage cleanup failed for ${folder}:`, error)
+    }
+  }
+
+  return NextResponse.json(
+    {
+      scannedFolders: threadIds.length + conversationIds.length,
+      orphanFolders: orphanFolders.length,
+      filesRemoved,
+      failures,
+      timedOut,
+    },
+    { status: failures > 0 ? 500 : 200 }
+  )
 }
